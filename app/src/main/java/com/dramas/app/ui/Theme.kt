@@ -42,6 +42,7 @@ object DW {
     val Success = Color(0xFF10B981)
     val Error = Color(0xFFEF4444)
     val Gold = Brush.linearGradient(listOf(GoldA, GoldB))
+    val SheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 
     /** Dégradé de secours (affiche absente ou en chargement), teinte stable par série. */
     fun poster(s: Series): Brush {
@@ -76,7 +77,7 @@ fun Badge(text: String, modifier: Modifier = Modifier) {
     val gold = text == "VIP"
     Box(
         modifier
-            .clip(RoundedCornerShape(bottomStart = 6.dp, topStart = 4.dp, topEnd = 4.dp, bottomEnd = 4.dp))
+            .clip(RoundedCornerShape(bottomStart = 6.dp))
             .background(if (gold) DW.Gold else Brush.linearGradient(listOf(DW.Primary, DW.Primary)))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {

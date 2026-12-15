@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Triangle de lecture blanc -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,32 L43,76 L78,54 Z" />
+    <!-- Petite pièce dorée (jetons) -->
+    <path
+        android:fillColor="#F5C542"
+        android:pathData="M72,30 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+</vector>

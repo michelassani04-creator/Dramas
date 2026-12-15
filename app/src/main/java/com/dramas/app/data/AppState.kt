@@ -86,6 +86,28 @@ class AppState(context: Context) {
     val transactions = mutableStateListOf<String>().apply { addAll(load("tx")) }
     val consumption = mutableStateListOf<String>().apply { addAll(load("conso")) }
 
+    private val seen = HashMap<Int, Int>().apply {
+        load("seen").forEach {
+            val p = it.split(":")
+            val id = p.getOrNull(0)?.toIntOrNull()
+            val c = p.getOrNull(1)?.toIntOrNull()
+            if (id != null && c != null) put(id, c)
+        }
+    }
+
+    /** Mémorise le nombre d'épisodes vus pour pouvoir signaler les nouveautés. */
+    fun markSeen(s: Series) {
+        if (seen[s.id] != s.episodes.size) {
+            seen[s.id] = s.episodes.size
+            sp.edit().putString("seen", seen.entries.joinToString("\n") { "${it.key}:${it.value}" }).apply()
+        }
+    }
+
+    fun hasNew(s: Series): Boolean {
+        val c = seen[s.id] ?: return false
+        return s.episodes.size > c
+    }
+
     init {
         val today = today()
         if (sp.getString("day", "") != today) {
@@ -175,7 +197,7 @@ class AppState(context: Context) {
         return true
     }
 
-    fun setAutoUnlock(v: Boolean) { autoUnlock = v; persist() }
+    fun changeAutoUnlock(v: Boolean) { autoUnlock = v; persist() }
 
     // ---------- Récompenses ----------
     val canCheckin: Boolean get() = lastCheckin != today() && config.checkinRewards.isNotEmpty()

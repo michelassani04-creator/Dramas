@@ -88,6 +88,7 @@ fun ExploreScreen(state: AppState, onOpen: (Series) -> Unit) {
     }
     val featured = all.filter { it.featured }.ifEmpty { all }.take(5)
     val top = all.sortedByDescending { it.likes }.take(10)
+    val heroPager = rememberPagerState { featured.size }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
@@ -143,8 +144,7 @@ fun ExploreScreen(state: AppState, onOpen: (Series) -> Unit) {
 
         if (query.isBlank() && genre == "Tout") {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                val pager = rememberPagerState { featured.size }
-                HorizontalPager(pager, Modifier.fillMaxWidth().height(190.dp), pageSpacing = 10.dp) { i ->
+                HorizontalPager(heroPager, Modifier.fillMaxWidth().height(190.dp), pageSpacing = 10.dp) { i ->
                     val s = featured[i]
                     Box(
                         Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(DW.poster(s))
@@ -169,6 +169,17 @@ fun ExploreScreen(state: AppState, onOpen: (Series) -> Unit) {
                             }
                         }
                         if (s.badge != null) Badge(s.badge, Modifier.align(Alignment.TopStart).padding(10.dp))
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    repeat(featured.size) { i ->
+                        val on = heroPager.currentPage == i
+                        Box(
+                            Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 16.dp else 6.dp)
+                                .clip(CircleShape).background(if (on) DW.Primary else DW.Disabled),
+                        )
                     }
                 }
             }
@@ -311,7 +322,7 @@ fun MyListScreen(state: AppState, onOpen: (Series) -> Unit) {
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(favs, key = { it.id }) { s ->
-                    PosterCard(s, badge = if (editing) "RETIRER" else s.badge) {
+                    PosterCard(s, badge = if (editing) "RETIRER" else if (state.hasNew(s)) "NOUVEAU" else s.badge) {
                         if (editing) state.toggleFavorite(s.id) else onOpen(s)
                     }
                 }
@@ -413,7 +424,7 @@ fun ProfileScreen(state: AppState) {
     }
 
     if (shop) {
-        ModalBottomSheet(onDismissRequest = { shop = false }, containerColor = DW.Surface) {
+        ModalBottomSheet(onDismissRequest = { shop = false }, containerColor = DW.Surface, shape = DW.SheetShape) {
             Column(Modifier.padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionTitle("Boutique")
                 if (state.config.packs.isEmpty()) Text("Aucun pack disponible pour le moment.", color = DW.Text2)

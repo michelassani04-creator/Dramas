@@ -152,6 +152,7 @@ fun EpisodePlayer(
     }
 
     LaunchedEffect(active, episode) {
+        if (active) state.markSeen(series)
         if (active && total > 0) {
             delay(3000)
             state.saveProgress(series.id, episode)
@@ -287,6 +288,10 @@ fun EpisodePlayer(
                     maxLines = if (expanded) 8 else 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { expanded = !expanded },
                 )
+                if (!expanded && series.synopsis.length > 90) {
+                    Text("…plus", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { expanded = true })
+                }
             }
             Button(
                 onClick = { goTo(episode + 1) },
@@ -302,7 +307,7 @@ fun EpisodePlayer(
     }
 
     if (showEpisodes) {
-        ModalBottomSheet(onDismissRequest = { showEpisodes = false }, containerColor = DW.Surface) {
+        ModalBottomSheet(onDismissRequest = { showEpisodes = false }, containerColor = DW.Surface, shape = DW.SheetShape) {
             EpisodesSheet(
                 state, series, episode,
                 onClose = { showEpisodes = false },
@@ -311,7 +316,7 @@ fun EpisodePlayer(
         }
     }
     paywallEp?.let { pe ->
-        ModalBottomSheet(onDismissRequest = { paywallEp = null }, containerColor = DW.Surface) {
+        ModalBottomSheet(onDismissRequest = { paywallEp = null }, containerColor = DW.Surface, shape = DW.SheetShape) {
             PaywallSheet(state, series, pe, onUnlocked = { paywallEp = null; goTo(pe) })
         }
     }
@@ -393,7 +398,7 @@ fun PaywallSheet(state: AppState, series: Series, ep: Int, onUnlocked: () -> Uni
             ) { Text("Débloquer maintenant ($cost Jetons)", fontWeight = FontWeight.SemiBold) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
-                    state.autoUnlock, { state.setAutoUnlock(it) },
+                    state.autoUnlock, { state.changeAutoUnlock(it) },
                     colors = CheckboxDefaults.colors(checkedColor = DW.Primary),
                 )
                 Text("Débloquer automatiquement les épisodes suivants", color = DW.Text2, fontSize = 13.sp)
@@ -406,7 +411,7 @@ fun PaywallSheet(state: AppState, series: Series, ep: Int, onUnlocked: () -> Uni
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { p ->
                         Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(DW.Raised)
+                            Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(10.dp)).background(DW.Raised)
                                 .then(if (p.label != null) Modifier.border(1.5.dp, DW.GoldA, RoundedCornerShape(10.dp)) else Modifier)
                                 .clickable {
                                     if (state.buyPack(p)) toast("Achat simulé (version test)") else toast("Paiement bientôt disponible")

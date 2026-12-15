@@ -10,6 +10,21 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -97,30 +112,7 @@ fun DramasApp(state: AppState) {
         Scaffold(
             containerColor = DW.Bg,
             bottomBar = {
-                NavigationBar(containerColor = DW.Surface) {
-                    val items = listOf(
-                        "Pour Vous" to Icons.Filled.Home,
-                        "Explorer" to Icons.Filled.Explore,
-                        "Récompenses" to Icons.Filled.CardGiftcard,
-                        "Ma Liste" to Icons.Filled.Bookmark,
-                        "Profil" to Icons.Filled.Person,
-                    )
-                    items.forEachIndexed { i, (label, icon) ->
-                        NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = DW.Primary,
-                                selectedTextColor = DW.Primary,
-                                unselectedIconColor = DW.Text2,
-                                unselectedTextColor = DW.Text2,
-                                indicatorColor = Color.Transparent,
-                            ),
-                        )
-                    }
-                }
+                DramasBottomBar(tab) { tab = it }
             },
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
@@ -198,6 +190,43 @@ fun EmptyCatalog(state: AppState) {
                 colors = ButtonDefaults.buttonColors(containerColor = DW.Primary),
                 modifier = Modifier.padding(top = 16.dp),
             ) { Text("Réessayer") }
+        }
+    }
+}
+
+
+@Composable
+fun DramasBottomBar(selected: Int, onSelect: (Int) -> Unit) {
+    val items = listOf(
+        Triple("Pour Vous", Icons.Filled.Home, Icons.Outlined.Home),
+        Triple("Explorer", Icons.Filled.Explore, Icons.Outlined.Explore),
+        Triple("Récompenses", Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
+        Triple("Ma Liste", Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder),
+        Triple("Profil", Icons.Filled.Person, Icons.Outlined.Person),
+    )
+    Row(Modifier.fillMaxWidth().background(DW.Surface).navigationBarsPadding().height(58.dp)) {
+        items.forEachIndexed { i, (label, on, off) ->
+            val sel = i == selected
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onSelect(i) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.width(20.dp).height(3.dp).background(if (sel) DW.Primary else Color.Transparent))
+                Spacer(Modifier.height(6.dp))
+                Icon(
+                    if (sel) on else off, label,
+                    tint = if (sel) DW.Primary else DW.Text2,
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    label, fontSize = 10.sp, maxLines = 1,
+                    color = if (sel) DW.Primary else DW.Text2,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
         }
     }
 }
