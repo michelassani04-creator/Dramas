@@ -86,6 +86,16 @@ class AppState(context: Context) {
     val transactions = mutableStateListOf<String>().apply { addAll(load("tx")) }
     val consumption = mutableStateListOf<String>().apply { addAll(load("conso")) }
 
+    private val histDates = HashMap<Int, String>().apply {
+        load("hdates").forEach {
+            val p = it.split("|")
+            val id = p.getOrNull(0)?.toIntOrNull()
+            if (id != null && p.size == 2) put(id, p[1])
+        }
+    }
+
+    fun watchedDate(id: Int): String = histDates[id] ?: ""
+
     private val seen = HashMap<Int, Int>().apply {
         load("seen").forEach {
             val p = it.split(":")
@@ -139,6 +149,7 @@ class AppState(context: Context) {
             .putString("history", history.joinToString("\n") { "${it.first}:${it.second}" })
             .putString("tx", transactions.joinToString("\n"))
             .putString("conso", consumption.joinToString("\n"))
+            .putString("hdates", histDates.entries.joinToString("\n") { "${it.key}|${it.value}" })
             .apply()
     }
 
@@ -254,6 +265,7 @@ class AppState(context: Context) {
     fun saveProgress(id: Int, ep: Int) {
         history.removeAll { it.first == id }
         history.add(0, id to ep)
+        histDates[id] = today()
         persist()
     }
 }

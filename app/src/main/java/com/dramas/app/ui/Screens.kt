@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -126,7 +129,11 @@ fun HomeScreen(state: AppState, onOpen: (Series) -> Unit, onVip: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
     var miniClosed by remember { mutableStateOf(false) }
+    var genre by remember { mutableStateOf("Tout") }
     val all = state.catalog
+    val genres = listOf("Tout") + state.config.genres
+    val featured = all.filter { it.featured }.ifEmpty { all }.take(5)
+    val heroPager = rememberPagerState { featured.size }
     val tabs = listOf("TENDANCE", "CLASSEMENT", "INÉDIT", "TOP 10")
     val base = when (tab) {
         0 -> all
@@ -135,7 +142,8 @@ fun HomeScreen(state: AppState, onOpen: (Series) -> Unit, onVip: () -> Unit) {
         else -> all.sortedByDescending { it.likes }.take(10)
     }
     val list = base.filter {
-        query.isBlank() || it.title.contains(query, ignoreCase = true) || it.genre.contains(query, ignoreCase = true)
+        (genre == "Tout" || it.genre.contains(genre, ignoreCase = true)) &&
+            (query.isBlank() || it.title.contains(query, ignoreCase = true) || it.genre.contains(query, ignoreCase = true))
     }
     val last = state.history.firstOrNull()?.let { (id, ep) ->
         all.firstOrNull { it.id == id }?.let { it to ep }
@@ -183,6 +191,49 @@ fun HomeScreen(state: AppState, onOpen: (Series) -> Unit, onVip: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (genres.size > 1) {
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    genres.forEach { g -> Pill(g, genre == g) { genre = g } }
+                                }
+                            }
+                            if (tab == 0 && query.isBlank() && genre == "Tout" && featured.isNotEmpty()) {
+                                HorizontalPager(heroPager, Modifier.fillMaxWidth().height(190.dp), pageSpacing = 10.dp) { i ->
+                                    val f = featured[i]
+                                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(DW.poster(f)).clickable { onOpen(f) }) {
+                                        val img = f.bannerUrl.ifBlank { f.posterUrl }
+                                        if (img.isNotBlank()) AsyncImage(img, f.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        Row(
+                                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(f.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.weight(1f))
+                                            Row(
+                                                Modifier.clip(RoundedCornerShape(999.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(Icons.Filled.PlayArrow, null, tint = DW.Bg, modifier = Modifier.size(16.dp))
+                                                Text("Lecture", color = DW.Bg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        if (f.badge != null) Badge(f.badge, Modifier.align(Alignment.TopStart).padding(10.dp))
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                    repeat(featured.size) { i ->
+                                        val on = heroPager.currentPage == i
+                                        Box(
+                                            Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 16.dp else 6.dp)
+                                                .clip(CircleShape).background(if (on) DW.Primary else DW.Disabled),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     items(list, key = { it.id }) { s -> HomeCard(s) { onOpen(s) } }
                 }
             }
@@ -350,7 +401,7 @@ fun MyListScreen(state: AppState, onOpen: (Series) -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                TabTitle("Abonné", sub == 0, 22) { sub = 0; editing = false }
+                TabTitle("Mes Favoris", sub == 0, 22) { sub = 0; editing = false }
                 TabTitle("Historique", sub == 1, 22) { sub = 1; editing = false }
             }
             if (sub == 0 && state.favorites.isNotEmpty()) {
@@ -400,6 +451,9 @@ fun MyListScreen(state: AppState, onOpen: (Series) -> Unit) {
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Vu jusqu'à l'épisode $ep", color = DW.Text2, fontSize = 12.sp)
+                            if (state.watchedDate(s.id).isNotEmpty()) {
+                                Text("Dernier visionnage : ${state.watchedDate(s.id)}", color = DW.Disabled, fontSize = 12.sp)
+                            }
                         }
                         Button(
                             onClick = { onOpen(s) },

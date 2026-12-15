@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -201,6 +202,13 @@ fun EpisodePlayer(
             }
         }
 
+        // Épisode suivant verrouillé : fond assombri + cadenas central (le tiroir de déblocage monte par-dessus)
+        if (paywallEp != null) {
+            Box(Modifier.fillMaxSize().background(Color(0xCC0A0A0D)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Lock, null, tint = DW.GoldA, modifier = Modifier.size(56.dp))
+            }
+        }
+
         // Dégradé de lisibilité
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp)
@@ -331,6 +339,13 @@ fun EpisodesSheet(state: AppState, series: Series, current: Int, onClose: () -> 
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Épisodes — ${series.title}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            val isFav = series.id in state.favorites
+            IconButton(onClick = { state.toggleFavorite(series.id) }) {
+                Icon(
+                    if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favori",
+                    tint = if (isFav) DW.Primary else Color.White,
+                )
+            }
             IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Fermer", tint = Color.White) }
         }
         if (ranges.size > 1) {
@@ -361,6 +376,9 @@ fun EpisodesSheet(state: AppState, series: Series, current: Int, onClose: () -> 
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("$n", color = if (open) Color.White else DW.Text2, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (isCur) {
+                        Icon(Icons.Filled.GraphicEq, null, tint = DW.Primary, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(12.dp))
+                    }
                     if (!open) {
                         Icon(Icons.Filled.Lock, null, tint = DW.GoldA, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(12.dp))
                     }
