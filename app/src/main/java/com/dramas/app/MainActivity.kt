@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
@@ -67,7 +69,7 @@ import com.dramas.app.data.Series
 import com.dramas.app.ui.DW
 import com.dramas.app.ui.DramasTheme
 import com.dramas.app.ui.EpisodePlayer
-import com.dramas.app.ui.ExploreScreen
+import com.dramas.app.ui.HomeScreen
 import com.dramas.app.ui.MyListScreen
 import com.dramas.app.ui.ProfileScreen
 import com.dramas.app.ui.RewardsScreen
@@ -91,7 +93,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun DramasApp(state: AppState) {
     var splash by remember { mutableStateOf(true) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(1) }
     var viewing by remember { mutableStateOf<Series?>(null) }
 
     // Écran 1 : initialisation silencieuse (profil invité local + téléchargement de la config/catalogue)
@@ -117,11 +119,11 @@ fun DramasApp(state: AppState) {
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
                 when (tab) {
-                    0 -> ForYouScreen(state, paused = viewing != null, onSearch = { tab = 1 })
-                    1 -> ExploreScreen(state, onOpen = { viewing = it })
+                    0 -> HomeScreen(state, onOpen = { viewing = it }, onVip = { tab = 4 })
+                    1 -> ForYouScreen(state, paused = viewing != null, onSearch = { tab = 0 })
                     2 -> RewardsScreen(state)
                     3 -> MyListScreen(state, onOpen = { viewing = it })
-                    else -> ProfileScreen(state)
+                    else -> ProfileScreen(state, onRewards = { tab = 2 })
                 }
             }
         }
@@ -198,8 +200,8 @@ fun EmptyCatalog(state: AppState) {
 @Composable
 fun DramasBottomBar(selected: Int, onSelect: (Int) -> Unit) {
     val items = listOf(
-        Triple("Pour Vous", Icons.Filled.Home, Icons.Outlined.Home),
-        Triple("Explorer", Icons.Filled.Explore, Icons.Outlined.Explore),
+        Triple("Accueil", Icons.Filled.Home, Icons.Outlined.Home),
+        Triple("Pour Vous", Icons.Filled.PlayCircle, Icons.Outlined.PlayCircle),
         Triple("Récompenses", Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
         Triple("Ma Liste", Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder),
         Triple("Profil", Icons.Filled.Person, Icons.Outlined.Person),
