@@ -393,7 +393,7 @@ fun PaywallSheet(state: AppState, series: Series, ep: Int, onUnlocked: () -> Uni
             ) { Text("Débloquer maintenant ($cost Jetons)", fontWeight = FontWeight.SemiBold) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
-                    state.autoUnlock, { state.setAutoUnlock(it) },
+                    state.autoUnlock, { state.changeAutoUnlock(it) },
                     colors = CheckboxDefaults.colors(checkedColor = DW.Primary),
                 )
                 Text("Débloquer automatiquement les épisodes suivants", color = DW.Text2, fontSize = 13.sp)

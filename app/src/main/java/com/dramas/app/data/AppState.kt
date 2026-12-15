@@ -175,7 +175,7 @@ class AppState(context: Context) {
         return true
     }
 
-    fun setAutoUnlock(v: Boolean) { autoUnlock = v; persist() }
+    fun changeAutoUnlock(v: Boolean) { autoUnlock = v; persist() }
 
     // ---------- Récompenses ----------
     val canCheckin: Boolean get() = lastCheckin != today() && config.checkinRewards.isNotEmpty()
