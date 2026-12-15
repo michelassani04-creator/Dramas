@@ -38,3 +38,20 @@ Pas encore fait (phases suivantes) :
 - Comptes et portefeuille de jetons côté serveur (aujourd'hui le solde est local à l'appareil).
 - Paiements réels (Google Play Billing, Mobile Money) : dans la version debug les achats sont simulés, dans la version release ils sont désactivés.
 - Publicités (AdMob, etc.), notifications push, DRM, analytique et tableau de bord admin, upload et encodage des vidéos (aujourd'hui : liens vers vos vidéos hébergées ailleurs).
+
+## Hébergement gratuit sur Render (serveur + admin)
+
+1. Créez une base Postgres gratuite (Neon ou Supabase) et copiez son adresse de connexion (`postgresql://...`).
+2. Sur render.com : New > Web Service > choisissez le dépôt GitHub Dramas.
+   - Root Directory : `server`
+   - Build Command : `npm install`
+   - Start Command : `node server.js`
+   - Instance Type : Free
+3. Variables d'environnement :
+   - `ADMIN_PASSWORD` : un mot de passe long et secret
+   - `DATABASE_URL` : l'adresse de la base de l'étape 1
+4. Une fois en ligne (`https://dramas-api.onrender.com`, par exemple), ouvrez cette adresse : c'est votre site admin.
+5. Sur GitHub, mettez cette adresse dans la variable `API_URL` (Settings > Secrets and variables > Actions > Variables), puis relancez un build pour obtenir un APK qui pointe vers votre serveur en ligne.
+
+Sans `DATABASE_URL`, le serveur écrit dans un fichier local, qui est effacé à chaque redémarrage sur Render.
+Sur la formule gratuite, le serveur s'endort après 15 minutes sans visite et met environ une minute à se réveiller.

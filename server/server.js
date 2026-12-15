@@ -28,13 +28,42 @@ const defaults = {
     currency: 'USD',
   },
 };
-let db = defaults;
-try { db = { ...defaults, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch (_) { save(); }
+// Stockage : si DATABASE_URL est défini (Postgres externe gratuit : Neon, Supabase...), les données y sont
+// conservées même si l'hébergeur redémarre. Sinon, simple fichier local (développement, Termux).
+const DATABASE_URL = process.env.DATABASE_URL || '';
+let pool = null;
+if (DATABASE_URL) {
+  const { Pool } = require('pg');
+  pool = new Pool({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 3 });
+}
+
+let db = JSON.parse(JSON.stringify(defaults));
+let saving = Promise.resolve();
 
 function save() {
+  if (pool) {
+    const json = JSON.stringify(db);
+    saving = saving
+      .then(() => pool.query(
+        "INSERT INTO kv (k, v) VALUES ('db', $1) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v", [json]))
+      .catch((e) => console.error('Sauvegarde en base échouée :', e.message));
+    return;
+  }
   const tmp = DB_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DB_FILE);
+}
+
+async function loadDb() {
+  if (pool) {
+    await pool.query('CREATE TABLE IF NOT EXISTS kv (k text PRIMARY KEY, v jsonb NOT NULL)');
+    const r = await pool.query("SELECT v FROM kv WHERE k = 'db'");
+    if (r.rows[0]) db = { ...defaults, ...r.rows[0].v }; else save();
+    console.log('Stockage : base Postgres externe');
+  } else {
+    try { db = { ...defaults, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch (_) { save(); }
+    console.log('Stockage : fichier local', DB_FILE);
+  }
 }
 
 // ---------- Auth admin ----------
@@ -255,4 +284,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log('Dramas API + admin sur le port', PORT));
+loadDb()
+  .then(() => server.listen(PORT, () => console.log('Dramas API + admin sur le port', PORT)))
+  .catch((e) => { console.error('Démarrage impossible :', e.message); process.exit(1); });
