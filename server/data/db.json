@@ -1,0 +1,21 @@
+{
+  "nextId": 1,
+  "series": [],
+  "packs": [],
+  "vipPlans": [],
+  "promoCodes": [],
+  "settings": {
+    "adDailyCap": 3,
+    "checkinRewards": [
+      5,
+      10,
+      10,
+      15,
+      15,
+      20,
+      50
+    ],
+    "genres": [],
+    "currency": "USD"
+  }
+}
