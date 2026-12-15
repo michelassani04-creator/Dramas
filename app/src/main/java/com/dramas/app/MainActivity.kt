@@ -1,0 +1,203 @@
+package com.dramas.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dramas.app.data.AppState
+import com.dramas.app.data.Series
+import com.dramas.app.ui.DW
+import com.dramas.app.ui.DramasTheme
+import com.dramas.app.ui.EpisodePlayer
+import com.dramas.app.ui.ExploreScreen
+import com.dramas.app.ui.MyListScreen
+import com.dramas.app.ui.ProfileScreen
+import com.dramas.app.ui.RewardsScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            DramasTheme {
+                val state = remember { AppState(applicationContext) }
+                DramasApp(state)
+            }
+        }
+    }
+}
+
+@Composable
+fun DramasApp(state: AppState) {
+    var splash by remember { mutableStateOf(true) }
+    var tab by remember { mutableIntStateOf(0) }
+    var viewing by remember { mutableStateOf<Series?>(null) }
+
+    // Écran 1 : initialisation silencieuse (profil invité local + téléchargement de la config/catalogue)
+    LaunchedEffect(Unit) {
+        val job = launch { state.refresh() }
+        withTimeoutOrNull(1500) { job.join() }
+        splash = false
+    }
+
+    if (splash) {
+        SplashScreen()
+        return
+    }
+
+    BackHandler(enabled = viewing != null) { viewing = null }
+
+    Box(Modifier.fillMaxSize().background(DW.Bg)) {
+        Scaffold(
+            containerColor = DW.Bg,
+            bottomBar = {
+                NavigationBar(containerColor = DW.Surface) {
+                    val items = listOf(
+                        "Pour Vous" to Icons.Filled.Home,
+                        "Explorer" to Icons.Filled.Explore,
+                        "Récompenses" to Icons.Filled.CardGiftcard,
+                        "Ma Liste" to Icons.Filled.Bookmark,
+                        "Profil" to Icons.Filled.Person,
+                    )
+                    items.forEachIndexed { i, (label, icon) ->
+                        NavigationBarItem(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = DW.Primary,
+                                selectedTextColor = DW.Primary,
+                                unselectedIconColor = DW.Text2,
+                                unselectedTextColor = DW.Text2,
+                                indicatorColor = Color.Transparent,
+                            ),
+                        )
+                    }
+                }
+            },
+        ) { inner ->
+            Box(Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
+                when (tab) {
+                    0 -> ForYouScreen(state, paused = viewing != null, onSearch = { tab = 1 })
+                    1 -> ExploreScreen(state, onOpen = { viewing = it })
+                    2 -> RewardsScreen(state)
+                    3 -> MyListScreen(state, onOpen = { viewing = it })
+                    else -> ProfileScreen(state)
+                }
+            }
+        }
+
+        viewing?.let { s ->
+            Box(Modifier.fillMaxSize().background(DW.Bg)) {
+                EpisodePlayer(state, s, active = true, onBack = { viewing = null })
+            }
+        }
+    }
+}
+
+@Composable
+fun SplashScreen() {
+    val a by animateFloatAsState(1f, tween(900), label = "fade")
+    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A)), contentAlignment = Alignment.Center) {
+        Text(
+            "Dramas",
+            color = Color.White,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 3.sp,
+            modifier = Modifier.alpha(a),
+        )
+    }
+}
+
+@Composable
+fun ForYouScreen(state: AppState, paused: Boolean, onSearch: () -> Unit) {
+    val list = state.catalog
+    if (list.isEmpty()) {
+        EmptyCatalog(state)
+        return
+    }
+    // Séries mises en avant d'abord
+    val ordered = remember(list) { list.sortedByDescending { it.featured } }
+    val pager = rememberPagerState { ordered.size }
+    VerticalPager(pager, Modifier.fillMaxSize()) { page ->
+        EpisodePlayer(
+            state = state,
+            series = ordered[page],
+            active = pager.currentPage == page && !paused,
+            onSearch = onSearch,
+        )
+    }
+}
+
+@Composable
+fun EmptyCatalog(state: AppState) {
+    val scope = rememberCoroutineScope()
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (state.loading) {
+            CircularProgressIndicator(color = DW.Primary)
+        } else {
+            Text(
+                state.loadError ?: "Aucune série publiée pour le moment.",
+                color = DW.Text2,
+                textAlign = TextAlign.Center,
+            )
+            Button(
+                onClick = { scope.launch { state.refresh() } },
+                colors = ButtonDefaults.buttonColors(containerColor = DW.Primary),
+                modifier = Modifier.padding(top = 16.dp),
+            ) { Text("Réessayer") }
+        }
+    }
+}
