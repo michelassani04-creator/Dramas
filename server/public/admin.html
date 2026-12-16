@@ -14,23 +14,27 @@
   aside a{display:block;padding:12px 20px;color:#A0A0B0;cursor:pointer;text-decoration:none}
   aside a.on,aside a:hover{color:#fff;background:#22222C;border-left:3px solid #FF2E54;padding-left:17px}
   main{margin-left:240px;padding:32px}
+  @media(max-width:800px){aside{position:static;width:auto;display:flex;flex-wrap:wrap}aside h1{width:100%}main{margin-left:0;padding:16px}}
   h2{margin:0 0 16px}
-  .card{background:#fff;border-radius:12px;padding:20px;margin-bottom:20px;box-shadow:0 1px 6px #0001}
+  .card{background:#fff;border-radius:12px;padding:20px;margin-bottom:20px;box-shadow:0 1px 6px #0001;overflow-x:auto}
   table{width:100%;border-collapse:collapse}
   th,td{padding:8px;border-bottom:1px solid #E5E7EB;text-align:left;vertical-align:middle}
   th{font-size:12px;color:#6B7280;text-transform:uppercase}
   input,select,textarea{width:100%;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font:inherit;background:#fff}
+  input[type=checkbox]{width:auto}
   textarea{min-height:80px}
   label{display:block;font-size:12px;color:#6B7280;margin:10px 0 4px}
   button{padding:8px 14px;border:0;border-radius:8px;background:#FF2E54;color:#fff;font:inherit;font-weight:600;cursor:pointer}
   button.sec{background:#E5E7EB;color:#16161D}
   button.del{background:#EF4444}
-  .row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:180px}
+  .row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:170px}
   .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700}
-  .ok{background:#D1FAE5;color:#065F46}.dr{background:#E5E7EB;color:#374151}
+  .ok{background:#D1FAE5;color:#065F46}.dr{background:#E5E7EB;color:#374151}.so{background:#FEF3C7;color:#92400E}
   #msg{position:fixed;right:20px;bottom:20px;background:#16161D;color:#fff;padding:10px 16px;border-radius:8px;display:none}
   .hint{color:#6B7280;font-size:12px}
   .poster{width:36px;height:54px;object-fit:cover;border-radius:4px;background:#E5E7EB}
+  .flags{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px}
+  .flags label{display:flex;gap:6px;align-items:center;margin:0;font-size:14px;color:#16161D}
 </style>
 </head>
 <body>
@@ -48,7 +52,7 @@
     <a data-t="series" onclick="go('series')">Catalogue</a>
     <a data-t="pricing" onclick="go('pricing')">Tarifs &amp; VIP</a>
     <a data-t="promo" onclick="go('promo')">Codes promo</a>
-    <a data-t="settings" onclick="go('settings')">Réglages</a>
+    <a data-t="settings" onclick="go('settings')">Réglages de l'application</a>
     <a onclick="logout()">Déconnexion</a>
   </aside>
   <main id="main"></main>
@@ -82,37 +86,49 @@ function go(t){
   document.querySelectorAll('aside a[data-t]').forEach(a=>a.classList.toggle('on',a.dataset.t===t));
   ({series:viewSeries,pricing:viewPricing,promo:viewPromo,settings:viewSettings})[t]();
 }
+const views=(id)=>((DB.views||{})[id]||{}).total||0;
+const isSoon=(s)=>s.releaseAt&&Date.parse(s.releaseAt)>Date.now();
 
 /* ---------- Catalogue ---------- */
 function viewSeries(){
   if(editing!==null) return viewEdit();
   $('main').innerHTML = `<h2>Catalogue</h2>
   <div class="card"><p><button onclick="newSeries()">+ Nouvelle série</button></p>
-  <table><tr><th></th><th>Titre</th><th>Genre</th><th>Épisodes</th><th>Statut</th><th></th></tr>
+  <table><tr><th></th><th>Titre</th><th>Studio</th><th>Épisodes</th><th>Vues</th><th>Statut</th><th></th></tr>
   ${DB.series.map(s=>`<tr><td>${s.posterUrl?`<img class="poster" src="${esc(s.posterUrl)}">`:'<div class="poster"></div>'}</td>
-  <td><b>${esc(s.title)}</b></td><td>${esc(s.genre)}</td><td>${s.episodes.length}</td>
-  <td><span class="pill ${s.status==='published'?'ok':'dr'}">${s.status==='published'?'Publiée':'Brouillon'}</span></td>
-  <td><button class="sec" onclick="editSeries(${s.id})">Modifier</button> <button class="del" onclick="delSeries(${s.id})">Supprimer</button></td></tr>`).join('')||'<tr><td colspan="6" class="hint">Aucune série. Cliquez sur « Nouvelle série ».</td></tr>'}
+  <td><b>${esc(s.title)}</b><div class="hint">${esc((s.tags||[]).join(', ')||s.genre)}</div></td><td>${esc(s.studio)}</td><td>${s.episodes.length}</td><td>${views(s.id)}</td>
+  <td><span class="pill ${s.status==='published'?(isSoon(s)?'so':'ok'):'dr'}">${s.status==='published'?(isSoon(s)?'À venir':'Publiée'):'Brouillon'}</span></td>
+  <td><button class="sec" onclick="editSeries(${s.id})">Modifier</button> <button class="del" onclick="delSeries(${s.id})">Supprimer</button></td></tr>`).join('')||'<tr><td colspan="7" class="hint">Aucune série. Cliquez sur « Nouvelle série ».</td></tr>'}
   </table></div>`;
 }
-function newSeries(){editing={id:null,title:'',originalTitle:'',genre:'',synopsis:'',actors:'',badge:'',posterUrl:'',bannerUrl:'',status:'draft',featured:false,episodes:[]};viewSeries()}
+function newSeries(){editing={id:null,title:'',originalTitle:'',genre:'',tags:[],studio:'',synopsis:'',actors:'',badge:'',posterUrl:'',bannerUrl:'',status:'draft',featured:false,dubbed:false,anime:false,vipOnly:false,audience:'',releaseAt:'',offerPercent:0,episodes:[]};viewSeries()}
 function editSeries(id){editing=JSON.parse(JSON.stringify(DB.series.find(s=>s.id===id)));viewSeries()}
 async function delSeries(id){if(!confirm('Supprimer cette série ?'))return;await api('DELETE','/api/admin/series/'+id);DB=await api('GET','/api/admin/db');viewSeries();toast('Supprimée')}
 
 function viewEdit(){
   const s=editing;
   const f=(k,l,t='text')=>`<div><label>${l}</label><input type="${t}" value="${esc(s[k])}" oninput="editing.${k}=this.value"></div>`;
+  const c=(k,l)=>`<label><input type="checkbox" ${s[k]?'checked':''} onchange="editing.${k}=this.checked"> ${l}</label>`;
   $('main').innerHTML=`<h2>${s.id?'Modifier':'Nouvelle'} série</h2>
   <div class="card">
    <div class="row">${f('title','Titre principal')}${f('originalTitle','Titre original')}</div>
-   <div class="row">${f('genre','Genres (séparés par des virgules)')}${f('actors','Acteurs principaux')}</div>
+   <div class="row">
+     ${f('genre','Genres (séparés par des virgules)')}
+     <div><label>Étiquettes affichées sous le titre (virgules) — ex. Contre-attaque, Vengeance</label><input value="${esc((s.tags||[]).join(', '))}" oninput="editing.tags=this.value.split(',').map(x=>x.trim()).filter(Boolean)"></div>
+   </div>
+   <div class="row">${f('studio','Studio / créateur')}${f('actors','Acteurs principaux')}</div>
    <label>Synopsis</label><textarea oninput="editing.synopsis=this.value">${esc(s.synopsis)}</textarea>
    <div class="row">${f('posterUrl','URL affiche verticale (2:3)')}${f('bannerUrl','URL bannière horizontale (16:9)')}</div>
    <div class="row">
     <div><label>Badge</label><select onchange="editing.badge=this.value">${['','EXCLUSIF','NOUVEAU','VIP','TERMINÉ'].map(b=>`<option ${s.badge===b?'selected':''} value="${b}">${b||'(aucun)'}</option>`).join('')}</select></div>
+    <div><label>Public</label><select onchange="editing.audience=this.value">${['','Hommes','Femmes','LGBTQ+'].map(b=>`<option ${s.audience===b?'selected':''} value="${b}">${b||'(tous)'}</option>`).join('')}</select></div>
     <div><label>Statut</label><select onchange="editing.status=this.value"><option value="draft" ${s.status==='draft'?'selected':''}>Brouillon (masquée)</option><option value="published" ${s.status==='published'?'selected':''}>Publiée</option></select></div>
-    <div><label>Mettre en avant (carrousel / Pour Vous)</label><select onchange="editing.featured=this.value==='1'"><option value="0">Non</option><option value="1" ${s.featured?'selected':''}>Oui</option></select></div>
    </div>
+   <div class="row">
+    <div><label>Date de sortie (vide = déjà sortie ; dans le futur = « Bientôt »)</label><input type="datetime-local" value="${esc((s.releaseAt||'').slice(0,16))}" oninput="editing.releaseAt=this.value"></div>
+    <div><label>Réduction du jour sur les épisodes payants (%, 0 = aucune)</label><input type="number" min="0" max="90" value="${s.offerPercent||0}" oninput="editing.offerPercent=Number(this.value)"></div>
+   </div>
+   <div class="flags">${c('featured','Mettre en avant (carrousel)')}${c('dubbed','Doublé')}${c('anime','Anime')}${c('vipOnly','Réservée aux VIP')}</div>
   </div>
   <div class="card"><h3>Épisodes (${s.episodes.length})</h3>
    <label>Ajout par lot : une URL vidéo (MP4 ou HLS .m3u8) par ligne, dans l'ordre</label>
@@ -129,7 +145,7 @@ function viewEdit(){
     <td><input value="${esc(e.subtitleUrl||'')}" oninput="editing.episodes[${i}].subtitleUrl=this.value"></td>
     <td><input type="number" min="0" value="${e.price}" oninput="editing.episodes[${i}].price=Number(this.value)"></td>
     <td><button class="del" onclick="editing.episodes.splice(${i},1);viewEdit()">×</button></td></tr>`).join('')}</table>
-   <p class="hint">Prix 0 = épisode gratuit. Hébergez vos vidéos sur un stockage/CDN (Cloudflare R2, Bunny, etc.) et collez les liens ici.</p>
+   <p class="hint">Prix 0 = épisode gratuit. Hébergez vos vidéos sur un stockage/CDN et collez les liens ici.</p>
   </div>
   <button onclick="saveSeries()">Enregistrer</button> <button class="sec" onclick="editing=null;viewSeries()">Annuler</button>`;
 }
@@ -158,15 +174,20 @@ function viewPricing(){
     <td><input type="number" step="0.01" value="${p.priceUsd}" oninput="DB.packs[${i}].priceUsd=Number(this.value)"></td>
     <td><input value="${esc(p.label)}" oninput="DB.packs[${i}].label=this.value"></td>
     <td><button class="del" onclick="DB.packs.splice(${i},1);viewPricing()">×</button></td></tr>`).join('')}</table>
-   <p><button class="sec" onclick="DB.packs.push({tokens:100,bonus:0,priceUsd:2.99,label:''});viewPricing()">+ Pack</button> <button onclick="savePacks()">Enregistrer les packs</button></p></div>
-  <div class="card"><h3>Pass VIP</h3>
-   <table><tr><th>Nom</th><th>Durée (jours)</th><th>Prix (USD)</th><th></th></tr>
+   <p class="hint">Le pourcentage de bonus affiché dans l'application est calculé automatiquement.</p>
+   <p><button class="sec" onclick="DB.packs.push({tokens:100,bonus:0,priceUsd:1.99,label:''});viewPricing()">+ Pack</button> <button onclick="savePacks()">Enregistrer les packs</button></p></div>
+  <div class="card"><h3>Formules VIP</h3>
+   <table><tr><th>Nom</th><th>Jours</th><th>Prix</th><th>Prix barré</th><th>Étiquette</th><th>Avec pubs</th><th>Note</th><th></th></tr>
    ${DB.vipPlans.map((p,i)=>`<tr>
     <td><input value="${esc(p.name)}" oninput="DB.vipPlans[${i}].name=this.value"></td>
-    <td><input type="number" value="${p.days}" oninput="DB.vipPlans[${i}].days=Number(this.value)"></td>
-    <td><input type="number" step="0.01" value="${p.priceUsd}" oninput="DB.vipPlans[${i}].priceUsd=Number(this.value)"></td>
+    <td><input type="number" style="width:70px" value="${p.days}" oninput="DB.vipPlans[${i}].days=Number(this.value)"></td>
+    <td><input type="number" step="0.01" style="width:80px" value="${p.priceUsd}" oninput="DB.vipPlans[${i}].priceUsd=Number(this.value)"></td>
+    <td><input type="number" step="0.01" style="width:80px" value="${p.compareUsd||0}" oninput="DB.vipPlans[${i}].compareUsd=Number(this.value)"></td>
+    <td><input value="${esc(p.badge||'')}" style="width:100px" oninput="DB.vipPlans[${i}].badge=this.value"></td>
+    <td><input type="checkbox" ${p.withAds?'checked':''} onchange="DB.vipPlans[${i}].withAds=this.checked"></td>
+    <td><input value="${esc(p.note||'')}" oninput="DB.vipPlans[${i}].note=this.value"></td>
     <td><button class="del" onclick="DB.vipPlans.splice(${i},1);viewPricing()">×</button></td></tr>`).join('')}</table>
-   <p><button class="sec" onclick="DB.vipPlans.push({name:'Pass hebdomadaire',days:7,priceUsd:9.99});viewPricing()">+ Formule</button> <button onclick="saveVip()">Enregistrer le VIP</button></p></div>`;
+   <p><button class="sec" onclick="DB.vipPlans.push({name:'VIP hebdomadaire',days:7,priceUsd:9.99,compareUsd:0,badge:'',withAds:false,note:''});viewPricing()">+ Formule</button> <button onclick="saveVip()">Enregistrer le VIP</button></p></div>`;
 }
 async function savePacks(){try{DB.packs=await api('PUT','/api/admin/packs',DB.packs);toast('Packs enregistrés');viewPricing()}catch(e){toast(e.message)}}
 async function saveVip(){try{DB.vipPlans=await api('PUT','/api/admin/vip',DB.vipPlans);toast('VIP enregistré');viewPricing()}catch(e){toast(e.message)}}
@@ -187,25 +208,59 @@ function viewPromo(){
 async function savePromo(){try{DB.promoCodes=await api('PUT','/api/admin/promo',DB.promoCodes);toast('Codes enregistrés');viewPromo()}catch(e){toast(e.message)}}
 
 /* ---------- Réglages ---------- */
+const KINDS={ads:'Regarder des pubs (limite par jour)',reserve:'Réserver une série à venir (rappel)',link:'Ouvrir un lien (YouTube, Facebook…)',notif:'Activer les notifications',email:'Lier un e-mail / numéro',invite:'Inviter un ami'};
+function syncSettings(){
+  const s=DB.settings;
+  s.adDailyCap=Number($('s_ad').value)||0; s.currency=$('s_cur').value;
+  s.checkinRewards=$('s_chk').value.split(',').map(x=>Number(x.trim())||0);
+  s.genres=$('s_gen').value.split(',').map(x=>x.trim()).filter(Boolean);
+  s.categoryGroups=$('s_cat').value.split('\n').map(l=>l.split(',').map(x=>x.trim()).filter(Boolean)).filter(g=>g.length);
+  s.topSections=$('s_top').value.split(',').map(x=>x.trim()).filter(Boolean);
+  s.chestPoints=Number($('s_chest').value)||0; s.termsUrl=$('s_terms').value; s.privacyUrl=$('s_priv').value;
+}
 function viewSettings(){
   const s=DB.settings;
-  $('main').innerHTML=`<h2>Réglages</h2><div class="card">
+  $('main').innerHTML=`<h2>Réglages de l'application</h2>
+  <div class="card"><h3>Général</h3>
    <div class="row">
     <div><label>Plafond de pubs par jour (déblocage d'épisodes)</label><input id="s_ad" type="number" value="${s.adDailyCap}"></div>
     <div><label>Devise affichée</label><input id="s_cur" value="${esc(s.currency)}"></div>
+    <div><label>Points gagnés avec le coffre quotidien</label><input id="s_chest" type="number" value="${s.chestPoints}"></div>
    </div>
    <label>Récompenses des 7 jours de connexion (séparées par des virgules)</label><input id="s_chk" value="${esc(s.checkinRewards.join(', '))}">
-   <label>Genres proposés dans l'app (séparés par des virgules)</label><input id="s_gen" value="${esc(s.genres.join(', '))}">
-   <p><button onclick="saveSettings()">Enregistrer</button></p></div>`;
+   <div class="row">
+    <div><label>Lien des Conditions d'utilisation (https://…)</label><input id="s_terms" value="${esc(s.termsUrl)}"></div>
+    <div><label>Lien de la Politique de confidentialité (https://…)</label><input id="s_priv" value="${esc(s.privacyUrl)}"></div>
+   </div></div>
+  <div class="card"><h3>Accueil : genres, catégories, Top 10</h3>
+   <label>Genres proposés dans les filtres (virgules)</label><input id="s_gen" value="${esc(s.genres.join(', '))}">
+   <label>Écran « Catégories » : une rangée de filtres par ligne, éléments séparés par des virgules (ex. Contemporain, Antique, Campus)</label>
+   <textarea id="s_cat">${esc(s.categoryGroups.map(g=>g.join(', ')).join('\n'))}</textarea>
+   <label>Sections du Top 10 : étiquettes à classer (virgules, ex. 2ème chance, Vengeance)</label><input id="s_top" value="${esc(s.topSections.join(', '))}">
+   <p class="hint">Une série apparaît dans une catégorie ou une section si cette étiquette figure dans ses « genres » ou ses « étiquettes ».</p></div>
+  <div class="card"><h3>Tâches « Gagner des récompenses »</h3>
+   <table><tr><th>Titre</th><th>Type</th><th>Jetons</th><th>Limite/jour</th><th>Lien (https)</th><th></th></tr>
+   ${s.tasks.map((t,i)=>`<tr>
+    <td><input value="${esc(t.title)}" oninput="DB.settings.tasks[${i}].title=this.value"></td>
+    <td><select onchange="DB.settings.tasks[${i}].kind=this.value">${Object.entries(KINDS).map(([k,l])=>`<option value="${k}" ${t.kind===k?'selected':''}>${l}</option>`).join('')}</select></td>
+    <td><input type="number" style="width:80px" value="${t.reward}" oninput="DB.settings.tasks[${i}].reward=Number(this.value)"></td>
+    <td><input type="number" style="width:80px" value="${t.limit}" oninput="DB.settings.tasks[${i}].limit=Number(this.value)"></td>
+    <td><input value="${esc(t.url)}" oninput="DB.settings.tasks[${i}].url=this.value"></td>
+    <td><button class="del" onclick="syncSettings();DB.settings.tasks.splice(${i},1);viewSettings()">×</button></td></tr>`).join('')}</table>
+   <p><button class="sec" onclick="syncSettings();DB.settings.tasks.push({id:'',title:'',kind:'link',reward:20,limit:0,url:''});viewSettings()">+ Tâche</button></p></div>
+  <div class="card"><h3>Échange de points (Points Membre)</h3>
+   <table><tr><th>Titre</th><th>Points</th><th>Jours de VIP offerts</th><th></th></tr>
+   ${s.pointItems.map((t,i)=>`<tr>
+    <td><input value="${esc(t.title)}" oninput="DB.settings.pointItems[${i}].title=this.value"></td>
+    <td><input type="number" value="${t.points}" oninput="DB.settings.pointItems[${i}].points=Number(this.value)"></td>
+    <td><input type="number" value="${t.days}" oninput="DB.settings.pointItems[${i}].days=Number(this.value)"></td>
+    <td><button class="del" onclick="syncSettings();DB.settings.pointItems.splice(${i},1);viewSettings()">×</button></td></tr>`).join('')}</table>
+   <p><button class="sec" onclick="syncSettings();DB.settings.pointItems.push({id:'',title:'Extension VIP de 1 jour',points:1000,days:1});viewSettings()">+ Article</button></p></div>
+  <button onclick="saveSettings()">Enregistrer tous les réglages</button>`;
 }
 async function saveSettings(){
-  try{
-    DB.settings=await api('PUT','/api/admin/settings',{
-      adDailyCap:Number($('s_ad').value),currency:$('s_cur').value,
-      checkinRewards:$('s_chk').value.split(',').map(x=>Number(x.trim())||0),
-      genres:$('s_gen').value.split(',').map(x=>x.trim()).filter(Boolean)});
-    toast('Réglages enregistrés');
-  }catch(e){toast(e.message)}
+  try{ syncSettings(); DB.settings=await api('PUT','/api/admin/settings',DB.settings); toast('Réglages enregistrés'); viewSettings(); }
+  catch(e){toast(e.message)}
 }
 
 $('pw').addEventListener('keydown',e=>{if(e.key==='Enter')login()});

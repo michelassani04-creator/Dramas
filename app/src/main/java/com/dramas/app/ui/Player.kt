@@ -69,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,6 +152,8 @@ fun EpisodePlayer(
             paywallEp = ep
         }
     }
+
+    LaunchedEffect(active, series.id) { if (active) state.recordView(series) }
 
     LaunchedEffect(active, episode) {
         if (active) state.markSeen(series)
@@ -392,79 +395,91 @@ fun EpisodesSheet(state: AppState, series: Series, current: Int, onClose: () -> 
 fun PaywallSheet(state: AppState, series: Series, ep: Int, onUnlocked: () -> Unit) {
     val ctx = LocalContext.current
     val cost = state.price(series, ep)
+    val base = series.episode(ep)?.price ?: 0
     val enough = state.tokens >= cost
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
 
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Débloquer l'épisode $ep", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("Solde : ${state.tokens} Jetons", color = DW.Text2, fontSize = 12.sp)
-        }
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Coin()
-                Spacer(Modifier.width(8.dp))
-                Text("Prix : $cost Jetons", color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (enough) {
-            Button(
-                onClick = { if (state.unlock(series, ep)) onUnlocked() },
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DW.Primary),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text("Débloquer maintenant ($cost Jetons)", fontWeight = FontWeight.SemiBold) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    state.autoUnlock, { state.changeAutoUnlock(it) },
-                    colors = CheckboxDefaults.colors(checkedColor = DW.Primary),
-                )
-                Text("Débloquer automatiquement les épisodes suivants", color = DW.Text2, fontSize = 13.sp)
-            }
+        if (state.requiresVip(series)) {
+            Text("Série réservée aux VIP", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Devenez VIP pour regarder tous les épisodes de cette série.", color = DW.Text2, fontSize = 14.sp)
         } else {
-            if (state.config.packs.isEmpty()) {
-                Text("Aucun pack de jetons n'est disponible pour le moment.", color = DW.Text2, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Débloquer l'épisode $ep", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Solde : ${state.tokens} Jetons", color = DW.Text2, fontSize = 12.sp)
             }
-            state.config.packs.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { p ->
-                        Column(
-                            Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(10.dp)).background(DW.Raised)
-                                .then(if (p.label != null) Modifier.border(1.5.dp, DW.GoldA, RoundedCornerShape(10.dp)) else Modifier)
-                                .clickable {
-                                    if (state.buyPack(p)) toast("Achat simulé (version test)") else toast("Paiement bientôt disponible")
-                                }
-                                .padding(12.dp),
-                        ) {
-                            if (p.label != null) Badge(p.label)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Coin()
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    if (p.bonus > 0) "${p.tokens} (+${p.bonus})" else "${p.tokens}",
-                                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            Text(p.priceText, color = DW.Text2, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        }
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Coin()
+                    Spacer(Modifier.width(8.dp))
+                    Text("Prix : $cost Jetons", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    if (series.offerPercent > 0 && base > cost) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("$base", color = DW.Disabled, textDecoration = TextDecoration.LineThrough)
+                        Spacer(Modifier.width(8.dp))
+                        Badge("-${series.offerPercent}%")
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-        }
-        val cap = state.config.adDailyCap
-        if (cap > 0) {
-            OutlinedButton(
-                onClick = {
-                    if (state.unlockWithAd(series, ep)) onUnlocked()
-                    else if (!state.simulate) toast("Publicités bientôt disponibles")
-                    else toast("Limite quotidienne atteinte")
-                },
-                shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.dp, DW.Disabled),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Text("Débloquer avec 1 pub (${state.adsUnlockToday}/$cap)", color = Color.White, fontWeight = FontWeight.SemiBold)
+            if (enough) {
+                Button(
+                    onClick = { if (state.unlock(series, ep)) onUnlocked() },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = DW.Primary),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) { Text("Débloquer maintenant ($cost Jetons)", fontWeight = FontWeight.SemiBold) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        state.autoUnlock, { state.changeAutoUnlock(it) },
+                        colors = CheckboxDefaults.colors(checkedColor = DW.Primary),
+                    )
+                    Text("Débloquer automatiquement les épisodes suivants", color = DW.Text2, fontSize = 13.sp)
+                }
+            } else {
+                if (state.config.packs.isEmpty()) {
+                    Text("Aucun pack de jetons n'est disponible pour le moment.", color = DW.Text2, fontSize = 13.sp)
+                }
+                state.config.packs.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { p ->
+                            Column(
+                                Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(10.dp)).background(DW.Raised)
+                                    .then(if (p.label != null) Modifier.border(1.5.dp, DW.GoldA, RoundedCornerShape(10.dp)) else Modifier)
+                                    .clickable {
+                                        if (state.buyPack(p)) toast("Achat simulé (version test)") else toast("Paiement bientôt disponible")
+                                    }
+                                    .padding(12.dp),
+                            ) {
+                                if (p.label != null) Badge(p.label)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Coin()
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (p.bonus > 0) "${p.tokens} (+${p.bonus})" else "${p.tokens}",
+                                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Text(p.priceText, color = DW.Text2, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            val cap = state.config.adDailyCap
+            if (cap > 0) {
+                OutlinedButton(
+                    onClick = {
+                        if (state.unlockWithAd(series, ep)) onUnlocked()
+                        else if (!state.simulate) toast("Publicités bientôt disponibles")
+                        else toast("Limite quotidienne atteinte")
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, DW.Disabled),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Text("Débloquer avec 1 pub (${state.adsUnlockToday}/$cap)", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         state.config.vipPlans.firstOrNull()?.let { plan ->

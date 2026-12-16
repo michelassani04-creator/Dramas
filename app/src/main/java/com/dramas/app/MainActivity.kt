@@ -68,7 +68,11 @@ import com.dramas.app.data.AppState
 import com.dramas.app.data.Series
 import com.dramas.app.ui.DW
 import com.dramas.app.ui.DramasTheme
+import com.dramas.app.ui.EmptyCatalog
 import com.dramas.app.ui.EpisodePlayer
+import com.dramas.app.ui.SettingsScreen
+import com.dramas.app.ui.ShopScreen
+import com.dramas.app.ui.VipScreen
 import com.dramas.app.ui.HomeScreen
 import com.dramas.app.ui.MyListScreen
 import com.dramas.app.ui.ProfileScreen
@@ -95,6 +99,7 @@ fun DramasApp(state: AppState) {
     var splash by remember { mutableStateOf(true) }
     var tab by remember { mutableIntStateOf(1) }
     var viewing by remember { mutableStateOf<Series?>(null) }
+    var overlay by remember { mutableStateOf<String?>(null) }
 
     // Écran 1 : initialisation silencieuse (profil invité local + téléchargement de la config/catalogue)
     LaunchedEffect(Unit) {
@@ -108,6 +113,7 @@ fun DramasApp(state: AppState) {
         return
     }
 
+    BackHandler(enabled = overlay != null) { overlay = null }
     BackHandler(enabled = viewing != null) { viewing = null }
 
     Box(Modifier.fillMaxSize().background(DW.Bg)) {
@@ -119,11 +125,27 @@ fun DramasApp(state: AppState) {
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
                 when (tab) {
-                    0 -> HomeScreen(state, onOpen = { viewing = it }, onVip = { tab = 4 })
-                    1 -> ForYouScreen(state, paused = viewing != null, onSearch = { tab = 0 })
-                    2 -> RewardsScreen(state)
-                    3 -> MyListScreen(state, onOpen = { viewing = it })
-                    else -> ProfileScreen(state, onRewards = { tab = 2 })
+                    0 -> HomeScreen(state, onOpen = { viewing = it }, onVip = { overlay = "vip" })
+                    1 -> ForYouScreen(state, paused = viewing != null || overlay != null, onSearch = { tab = 0 })
+                    2 -> RewardsScreen(state, onOpen = { viewing = it }, onGoHome = { tab = 0 })
+                    3 -> MyListScreen(state, onOpen = { viewing = it }, onDiscover = { tab = 0 })
+                    else -> ProfileScreen(
+                        state,
+                        onRewards = { tab = 2 },
+                        onShop = { overlay = "shop" },
+                        onVip = { overlay = "vip" },
+                        onSettings = { overlay = "settings" },
+                    )
+                }
+            }
+        }
+
+        overlay?.let { o ->
+            Box(Modifier.fillMaxSize().background(DW.Bg)) {
+                when (o) {
+                    "shop" -> ShopScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
+                    "vip" -> VipScreen(state, onBack = { overlay = null })
+                    else -> SettingsScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
                 }
             }
         }
@@ -153,7 +175,7 @@ fun SplashScreen() {
 
 @Composable
 fun ForYouScreen(state: AppState, paused: Boolean, onSearch: () -> Unit) {
-    val list = state.catalog
+    val list = state.catalog.filter { !it.comingSoon }
     if (list.isEmpty()) {
         EmptyCatalog(state)
         return
@@ -170,32 +192,6 @@ fun ForYouScreen(state: AppState, paused: Boolean, onSearch: () -> Unit) {
         )
     }
 }
-
-@Composable
-fun EmptyCatalog(state: AppState) {
-    val scope = rememberCoroutineScope()
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (state.loading) {
-            CircularProgressIndicator(color = DW.Primary)
-        } else {
-            Text(
-                state.loadError ?: "Aucune série publiée pour le moment.",
-                color = DW.Text2,
-                textAlign = TextAlign.Center,
-            )
-            Button(
-                onClick = { scope.launch { state.refresh() } },
-                colors = ButtonDefaults.buttonColors(containerColor = DW.Primary),
-                modifier = Modifier.padding(top = 16.dp),
-            ) { Text("Réessayer") }
-        }
-    }
-}
-
 
 @Composable
 fun DramasBottomBar(selected: Int, onSelect: (Int) -> Unit) {

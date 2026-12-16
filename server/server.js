@@ -1,5 +1,6 @@
-// Dramas — API + back-office. Aucune dépendance : Node 18+ suffit.
+// Dramas — API + back-office. Node 18+.
 // Lancer :  ADMIN_PASSWORD="votre-mot-de-passe" node server.js
+// Stockage : DATABASE_URL (Postgres externe) si défini, sinon fichier local data/db.json.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -21,15 +22,23 @@ const defaults = {
   packs: [],
   vipPlans: [],
   promoCodes: [],
+  views: {}, // { [seriesId]: { total, days: { 'YYYY-MM-DD': n } } }
   settings: {
     adDailyCap: 3,
     checkinRewards: [5, 10, 10, 15, 15, 20, 50],
     genres: [],
     currency: 'USD',
+    categoryGroups: [],
+    topSections: [],
+    chestPoints: 100,
+    tasks: [],
+    pointItems: [],
+    termsUrl: '',
+    privacyUrl: '',
   },
 };
-// Stockage : si DATABASE_URL est défini (Postgres externe gratuit : Neon, Supabase...), les données y sont
-// conservées même si l'hébergeur redémarre. Sinon, simple fichier local (développement, Termux).
+
+// ---------- Stockage ----------
 const DATABASE_URL = process.env.DATABASE_URL || '';
 let pool = null;
 if (DATABASE_URL) {
@@ -39,6 +48,13 @@ if (DATABASE_URL) {
 
 let db = JSON.parse(JSON.stringify(defaults));
 let saving = Promise.resolve();
+let saveTimer = null;
+
+function normalize() {
+  db = { ...defaults, ...db };
+  db.settings = { ...defaults.settings, ...(db.settings || {}) };
+  if (!db.views || typeof db.views !== 'object') db.views = {};
+}
 
 function save() {
   if (pool) {
@@ -53,22 +69,69 @@ function save() {
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DB_FILE);
 }
+// Les compteurs de vues sont enregistrés par lots (au plus toutes les 20 s).
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => { saveTimer = null; save(); }, 20000);
+}
 
 async function loadDb() {
   if (pool) {
     await pool.query('CREATE TABLE IF NOT EXISTS kv (k text PRIMARY KEY, v jsonb NOT NULL)');
     const r = await pool.query("SELECT v FROM kv WHERE k = 'db'");
-    if (r.rows[0]) db = { ...defaults, ...r.rows[0].v }; else save();
+    if (r.rows[0]) db = r.rows[0].v;
+    normalize();
+    if (!r.rows[0]) save();
     console.log('Stockage : base Postgres externe');
   } else {
-    try { db = { ...defaults, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch (_) { save(); }
+    try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); normalize(); }
+    catch (_) { normalize(); save(); }
     console.log('Stockage : fichier local', DB_FILE);
   }
 }
 
+process.on('SIGTERM', async () => {
+  try { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; } save(); await saving; } catch (_) {}
+  process.exit(0);
+});
+
+// ---------- Vues ----------
+function dateStr(offsetDays = 0) {
+  return new Date(Date.now() - offsetDays * 86400000).toISOString().slice(0, 10);
+}
+function viewStats(id) {
+  const v = db.views[id];
+  const out = { total: 0, day: 0, week: 0, month: 0, year: 0 };
+  if (!v) return out;
+  out.total = v.total || 0;
+  const c = { day: dateStr(0), week: dateStr(6), month: dateStr(29), year: dateStr(364) };
+  for (const [d, n] of Object.entries(v.days || {})) {
+    if (d >= c.day) out.day += n;
+    if (d >= c.week) out.week += n;
+    if (d >= c.month) out.month += n;
+    if (d >= c.year) out.year += n;
+  }
+  return out;
+}
+const seenToday = new Set();
+let seenDay = '';
+function addView(id, device) {
+  const day = dateStr(0);
+  if (seenDay !== day || seenToday.size > 200000) { seenToday.clear(); seenDay = day; }
+  const k = device + ':' + id;
+  if (seenToday.has(k)) return;
+  seenToday.add(k);
+  const v = db.views[id] || (db.views[id] = { total: 0, days: {} });
+  v.total += 1;
+  v.days[day] = (v.days[day] || 0) + 1;
+  const cutoff = dateStr(400);
+  for (const d of Object.keys(v.days)) if (d < cutoff) delete v.days[d];
+  scheduleSave();
+}
+
 // ---------- Auth admin ----------
-const sessions = new Map(); // token -> expiry
-const fails = new Map();    // ip -> {n, until}
+const sessions = new Map();
+const fails = new Map();
 function safeEq(a, b) {
   const x = crypto.createHash('sha256').update(String(a)).digest();
   const y = crypto.createHash('sha256').update(String(b)).digest();
@@ -95,14 +158,21 @@ function readBody(req) {
 }
 const str = (v, max = 5000) => String(v ?? '').slice(0, max);
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const int = (v, d = 0) => Math.max(0, Math.floor(num(v, d)));
+const httpUrl = (v) => { const s = str(v, 500).trim(); return /^https?:\/\//i.test(s) ? s : ''; };
+const list = (v, max = 40, n = 30) => (Array.isArray(v) ? v : str(v).split(','))
+  .map((x) => str(x, max).trim()).filter(Boolean).slice(0, n);
 
-function cleanEpisodes(list) {
-  return (Array.isArray(list) ? list : []).map((e, i) => ({
+const AUDIENCES = ['', 'Hommes', 'Femmes', 'LGBTQ+'];
+const TASK_KINDS = ['ads', 'reserve', 'link', 'notif', 'email', 'invite'];
+
+function cleanEpisodes(l) {
+  return (Array.isArray(l) ? l : []).map((e, i) => ({
     number: i + 1,
     title: str(e.title, 200),
     videoUrl: str(e.videoUrl, 1000),
     subtitleUrl: str(e.subtitleUrl, 1000),
-    price: Math.max(0, Math.floor(num(e.price, 0))), // 0 = gratuit
+    price: int(e.price),
     publishAt: str(e.publishAt, 40),
   }));
 }
@@ -112,6 +182,8 @@ function cleanSeries(b, id, old = {}) {
     title: str(b.title, 200),
     originalTitle: str(b.originalTitle, 200),
     genre: str(b.genre, 200),
+    tags: list(b.tags),
+    studio: str(b.studio, 80).trim(),
     synopsis: str(b.synopsis, 3000),
     actors: str(b.actors, 500),
     badge: str(b.badge, 20),
@@ -119,7 +191,13 @@ function cleanSeries(b, id, old = {}) {
     bannerUrl: str(b.bannerUrl, 1000),
     status: b.status === 'published' ? 'published' : 'draft',
     featured: !!b.featured,
-    likes: Math.max(0, Math.floor(num(b.likes, old.likes || 0))),
+    dubbed: !!b.dubbed,
+    anime: !!b.anime,
+    vipOnly: !!b.vipOnly,
+    audience: AUDIENCES.includes(b.audience) ? b.audience : '',
+    releaseAt: str(b.releaseAt, 40),
+    offerPercent: Math.min(90, int(b.offerPercent)),
+    likes: int(b.likes, old.likes || 0),
     episodes: b.episodes ? cleanEpisodes(b.episodes) : old.episodes || [],
     createdAt: old.createdAt || new Date().toISOString(),
   };
@@ -127,21 +205,35 @@ function cleanSeries(b, id, old = {}) {
 
 function publicCatalog() {
   const now = Date.now();
+  const s = db.settings;
   return {
     config: {
-      currency: db.settings.currency,
-      genres: db.settings.genres,
-      adDailyCap: db.settings.adDailyCap,
-      checkinRewards: db.settings.checkinRewards,
+      currency: s.currency,
+      genres: s.genres,
+      adDailyCap: s.adDailyCap,
+      checkinRewards: s.checkinRewards,
       packs: db.packs,
       vipPlans: db.vipPlans,
+      categoryGroups: s.categoryGroups,
+      topSections: s.topSections,
+      chestPoints: s.chestPoints,
+      tasks: s.tasks,
+      pointItems: s.pointItems,
+      termsUrl: s.termsUrl,
+      privacyUrl: s.privacyUrl,
     },
     series: db.series
-      .filter((s) => s.status === 'published')
-      .map((s) => ({
-        ...s,
-        episodes: s.episodes.filter((e) => !e.publishAt || Date.parse(e.publishAt) <= now),
-      })),
+      .filter((x) => x.status === 'published')
+      .map((x) => {
+        const soon = !!x.releaseAt && Date.parse(x.releaseAt) > now;
+        const v = viewStats(x.id);
+        return {
+          ...x,
+          comingSoon: soon,
+          episodes: soon ? [] : (x.episodes || []).filter((e) => !e.publishAt || Date.parse(e.publishAt) <= now),
+          views: v.total, viewsDay: v.day, viewsWeek: v.week, viewsMonth: v.month, viewsYear: v.year,
+        };
+      }),
   };
 }
 
@@ -157,8 +249,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/health') return send(res, 200, { ok: true });
 
-    // --- Public (app mobile)
+    // --- Public (application mobile)
     if (p === '/api/catalog' && req.method === 'GET') return send(res, 200, publicCatalog());
+
+    if (p === '/api/view' && req.method === 'POST') {
+      const b = await readBody(req);
+      const id = int(b.seriesId);
+      const device = str(b.deviceId, 80);
+      if (device && db.series.some((s) => s.id === id && s.status === 'published')) addView(id, device);
+      return send(res, 200, { ok: true });
+    }
 
     if (p === '/api/promo/redeem' && req.method === 'POST') {
       const b = await readBody(req);
@@ -202,10 +302,30 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/admin/settings' && req.method === 'PUT') {
         const b = await readBody(req);
         db.settings = {
-          adDailyCap: Math.max(0, Math.floor(num(b.adDailyCap, 3))),
-          checkinRewards: (b.checkinRewards || []).map((x) => Math.max(0, Math.floor(num(x)))).slice(0, 7),
-          genres: (b.genres || []).map((g) => str(g, 40)).filter(Boolean),
+          adDailyCap: int(b.adDailyCap, 3),
+          checkinRewards: (Array.isArray(b.checkinRewards) ? b.checkinRewards : []).map((x) => int(x)).slice(0, 7),
+          genres: list(b.genres),
           currency: str(b.currency || 'USD', 5),
+          categoryGroups: (Array.isArray(b.categoryGroups) ? b.categoryGroups : [])
+            .map((g) => list(g)).filter((g) => g.length).slice(0, 6),
+          topSections: list(b.topSections, 40, 10),
+          chestPoints: int(b.chestPoints),
+          tasks: (Array.isArray(b.tasks) ? b.tasks : []).map((t) => ({
+            id: str(t.id, 40).trim() || crypto.randomBytes(4).toString('hex'),
+            title: str(t.title, 80),
+            reward: int(t.reward),
+            kind: TASK_KINDS.includes(t.kind) ? t.kind : 'link',
+            url: httpUrl(t.url),
+            limit: int(t.limit),
+          })).filter((t) => t.title).slice(0, 20),
+          pointItems: (Array.isArray(b.pointItems) ? b.pointItems : []).map((t) => ({
+            id: str(t.id, 40).trim() || crypto.randomBytes(4).toString('hex'),
+            title: str(t.title, 80),
+            points: int(t.points),
+            days: Math.max(1, int(t.days, 1)),
+          })).filter((t) => t.title).slice(0, 20),
+          termsUrl: httpUrl(b.termsUrl),
+          privacyUrl: httpUrl(b.privacyUrl),
         };
         save();
         return send(res, 200, db.settings);
@@ -213,10 +333,10 @@ const server = http.createServer(async (req, res) => {
 
       if (p === '/api/admin/packs' && req.method === 'PUT') {
         const b = await readBody(req);
-        db.packs = (b || []).map((x, i) => ({
+        db.packs = (Array.isArray(b) ? b : []).map((x, i) => ({
           id: str(x.id || 'pack_' + (i + 1), 60),
-          tokens: Math.max(0, Math.floor(num(x.tokens))),
-          bonus: Math.max(0, Math.floor(num(x.bonus))),
+          tokens: int(x.tokens),
+          bonus: int(x.bonus),
           priceUsd: Math.max(0, num(x.priceUsd)),
           label: str(x.label, 40),
         }));
@@ -226,11 +346,15 @@ const server = http.createServer(async (req, res) => {
 
       if (p === '/api/admin/vip' && req.method === 'PUT') {
         const b = await readBody(req);
-        db.vipPlans = (b || []).map((x, i) => ({
+        db.vipPlans = (Array.isArray(b) ? b : []).map((x, i) => ({
           id: str(x.id || 'vip_' + (i + 1), 60),
-          name: str(x.name, 60),
-          days: Math.max(1, Math.floor(num(x.days, 7))),
+          name: str(x.name, 80),
+          days: Math.max(1, int(x.days, 7)),
           priceUsd: Math.max(0, num(x.priceUsd)),
+          compareUsd: Math.max(0, num(x.compareUsd)),
+          badge: str(x.badge, 30),
+          withAds: !!x.withAds,
+          note: str(x.note, 200),
         }));
         save();
         return send(res, 200, db.vipPlans);
@@ -238,12 +362,12 @@ const server = http.createServer(async (req, res) => {
 
       if (p === '/api/admin/promo' && req.method === 'PUT') {
         const b = await readBody(req);
-        db.promoCodes = (b || []).map((x) => {
-          const old = db.promoCodes.find((o) => o.code === x.code) || {};
+        db.promoCodes = (Array.isArray(b) ? b : []).map((x) => {
+          const old = db.promoCodes.find((o) => o.code === str(x.code, 40).trim().toUpperCase()) || {};
           return {
             code: str(x.code, 40).trim().toUpperCase(),
-            reward: Math.max(0, Math.floor(num(x.reward))),
-            maxUses: Math.max(0, Math.floor(num(x.maxUses))),
+            reward: int(x.reward),
+            maxUses: int(x.maxUses),
             expiresAt: str(x.expiresAt, 40),
             usedBy: old.usedBy || [],
           };
@@ -271,6 +395,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, db.series[idx]);
         }
         if (req.method === 'DELETE') {
+          delete db.views[db.series[idx].id];
           db.series.splice(idx, 1);
           save();
           return send(res, 200, { ok: true });

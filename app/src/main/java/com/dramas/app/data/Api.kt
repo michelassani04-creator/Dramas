@@ -32,21 +32,39 @@ object Api {
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
 
+    private fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }
+
     suspend fun catalog(): Catalog = withContext(Dispatchers.IO) {
         val (code, text) = http("GET", "/api/catalog")
         if (code != 200) error("Serveur indisponible ($code)")
         val root = JSONObject(text)
         val cfg = root.getJSONObject("config")
         val config = AppConfig(
-            genres = cfg.optJSONArray("genres")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+            genres = cfg.optJSONArray("genres")?.strings() ?: emptyList(),
             adDailyCap = cfg.optInt("adDailyCap", 0),
             checkinRewards = cfg.optJSONArray("checkinRewards")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: emptyList(),
             packs = cfg.optJSONArray("packs")?.objects()?.map {
                 TokenPack(it.optString("id"), it.optInt("tokens"), it.optInt("bonus"), it.optDouble("priceUsd"), it.optString("label").ifBlank { null })
             } ?: emptyList(),
             vipPlans = cfg.optJSONArray("vipPlans")?.objects()?.map {
-                VipPlan(it.optString("id"), it.optString("name"), it.optInt("days", 7), it.optDouble("priceUsd"))
+                VipPlan(
+                    it.optString("id"), it.optString("name"), it.optInt("days", 7), it.optDouble("priceUsd"),
+                    it.optDouble("compareUsd", 0.0), it.optString("badge"), it.optBoolean("withAds"), it.optString("note"),
+                )
             } ?: emptyList(),
+            categoryGroups = cfg.optJSONArray("categoryGroups")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.strings()?.filter { it.isNotBlank() } }
+            }?.filter { it.isNotEmpty() } ?: emptyList(),
+            topSections = cfg.optJSONArray("topSections")?.strings() ?: emptyList(),
+            chestPoints = cfg.optInt("chestPoints", 0),
+            tasks = cfg.optJSONArray("tasks")?.objects()?.map {
+                RewardTask(it.optString("id"), it.optString("title"), it.optInt("reward"), it.optString("kind"), it.optString("url"), it.optInt("limit"))
+            } ?: emptyList(),
+            pointItems = cfg.optJSONArray("pointItems")?.objects()?.map {
+                PointItem(it.optString("id"), it.optString("title"), it.optInt("points"), it.optInt("days"))
+            } ?: emptyList(),
+            termsUrl = cfg.optString("termsUrl"),
+            privacyUrl = cfg.optString("privacyUrl"),
         )
         val series = root.optJSONArray("series")?.objects()?.map { s ->
             Series(
@@ -62,9 +80,41 @@ object Api {
                 episodes = s.optJSONArray("episodes")?.objects()?.map { e ->
                     Episode(e.optInt("number"), e.optString("title"), e.optString("videoUrl"), e.optInt("price"))
                 } ?: emptyList(),
+                tags = s.optJSONArray("tags")?.strings()?.filter { it.isNotBlank() } ?: emptyList(),
+                studio = s.optString("studio"),
+                dubbed = s.optBoolean("dubbed"),
+                anime = s.optBoolean("anime"),
+                vipOnly = s.optBoolean("vipOnly"),
+                audience = s.optString("audience"),
+                comingSoon = s.optBoolean("comingSoon"),
+                releaseAt = s.optString("releaseAt"),
+                offerPercent = s.optInt("offerPercent"),
+                views = s.optInt("views"),
+                viewsDay = s.optInt("viewsDay"),
+                viewsWeek = s.optInt("viewsWeek"),
+                viewsMonth = s.optInt("viewsMonth"),
+                viewsYear = s.optInt("viewsYear"),
             )
         } ?: emptyList()
         Catalog(config, series)
+    }
+
+    /** Compte une vue (le serveur dédoublonne par appareil, série et jour). Échec silencieux. */
+    suspend fun view(seriesId: Int, deviceId: String) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                http("POST", "/api/view", JSONObject().put("seriesId", seriesId).put("deviceId", deviceId).toString())
+            }
+        }
+    }
+
+    /** Diagnostic réseau : durée de l'appel /health en ms, ou null si injoignable. */
+    suspend fun ping(): Long? = withContext(Dispatchers.IO) {
+        runCatching {
+            val t = System.currentTimeMillis()
+            val (code, _) = http("GET", "/health")
+            if (code == 200) System.currentTimeMillis() - t else null
+        }.getOrNull()
     }
 
     /** Retourne le nombre de jetons offerts, ou une erreur avec le message du serveur. */

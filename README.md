@@ -55,3 +55,12 @@ Pas encore fait (phases suivantes) :
 
 Sans `DATABASE_URL`, le serveur écrit dans un fichier local, qui est effacé à chaque redémarrage sur Render.
 Sur la formule gratuite, le serveur s'endort après 15 minutes sans visite et met environ une minute à se réveiller.
+
+## Version « refonte » : ce qui se configure dans le site admin
+
+- **Catalogue** : studio, étiquettes, public (Hommes/Femmes/LGBTQ+), doublé, anime, VIP seul, date de sortie (futur = « Bientôt »), réduction du jour.
+- **Tarifs & VIP** : packs (le % bonus est calculé), formules VIP (prix barré, étiquette, avec/sans pubs, note).
+- **Réglages** : lignes de filtres de « Catégories », sections du Top 10, tâches de récompenses, échange de points, coffre quotidien, liens CGU / confidentialité.
+- Les vues (Classement quotidien/hebdo/mensuel/annuel) sont comptées par le serveur.
+
+Limites : portefeuille, points, rappels et suivis restent locaux à l'appareil ; achats et pubs simulés en debug uniquement.

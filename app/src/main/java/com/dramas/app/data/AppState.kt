@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dramas.app.BuildConfig
@@ -58,8 +59,24 @@ class AppState(context: Context) {
         private set
     val tokens: Int get() = paidTokens + bonusTokens
 
-    var vip by mutableStateOf(sp.getBoolean("vip", false))
+    var vipUntil by mutableStateOf(sp.getString("vipUntil", "") ?: "")
         private set
+    val vip: Boolean get() = vipUntil.isNotEmpty() && vipUntil >= today()
+    var points by mutableIntStateOf(sp.getInt("points", 0))
+        private set
+    var lastChest by mutableStateOf(sp.getString("lastChest", "") ?: "")
+        private set
+    val canOpenChest: Boolean get() = config.chestPoints > 0 && lastChest != today()
+    /** Compteurs du jour des tâches à limite quotidienne (id -> nombre). */
+    val dayCounts = mutableStateMapOf<String, Int>().apply {
+        load("dayCounts").forEach {
+            val p = it.split("=")
+            val n = p.getOrNull(1)?.toIntOrNull()
+            if (p.size == 2 && n != null) put(p[0], n)
+        }
+    }
+    val reminders = mutableStateListOf<Int>().apply { addAll(load("reminders").mapNotNull { it.toIntOrNull() }) }
+    val followedStudios = mutableStateListOf<String>().apply { addAll(load("studios")) }
     var autoUnlock by mutableStateOf(sp.getBoolean("auto", false))
         private set
     var adsUnlockToday by mutableIntStateOf(sp.getInt("adsUnlock", 0))
@@ -123,6 +140,7 @@ class AppState(context: Context) {
         if (sp.getString("day", "") != today) {
             adsUnlockToday = 0
             adsTaskToday = 0
+            dayCounts.clear()
             sp.edit().putString("day", today).apply()
             persist()
         }
@@ -136,7 +154,12 @@ class AppState(context: Context) {
         sp.edit()
             .putInt("paid", paidTokens)
             .putInt("bonus", bonusTokens)
-            .putBoolean("vip", vip)
+            .putString("vipUntil", vipUntil)
+            .putInt("points", points)
+            .putString("lastChest", lastChest)
+            .putString("dayCounts", dayCounts.entries.joinToString("\n") { "${it.key}=${it.value}" })
+            .putString("reminders", reminders.joinToString("\n"))
+            .putString("studios", followedStudios.joinToString("\n"))
             .putBoolean("auto", autoUnlock)
             .putInt("adsUnlock", adsUnlockToday)
             .putInt("adsTask", adsTaskToday)
@@ -156,11 +179,21 @@ class AppState(context: Context) {
     // ---------- Épisodes ----------
     private fun key(s: Series, ep: Int) = "${s.id}:$ep"
 
-    fun price(s: Series, ep: Int): Int = s.episode(ep)?.price ?: 0
+    /** Prix réel : applique la réduction du jour (offerPercent) définie dans le site admin. */
+    fun price(s: Series, ep: Int): Int {
+        val base = s.episode(ep)?.price ?: 0
+        if (base == 0 || s.offerPercent <= 0) return base
+        return maxOf(1, base * (100 - s.offerPercent) / 100)
+    }
+
+    /** Série réservée aux VIP (réglage du site admin). */
+    fun requiresVip(s: Series): Boolean = s.vipOnly && !vip
 
     fun isUnlocked(s: Series, ep: Int): Boolean {
         val e = s.episode(ep) ?: return false
-        return e.price == 0 || vip || key(s, ep) in unlocked
+        if (vip) return true
+        if (s.vipOnly) return false
+        return e.price == 0 || key(s, ep) in unlocked
     }
 
     private fun spend(n: Int): Boolean {
@@ -173,6 +206,7 @@ class AppState(context: Context) {
 
     fun unlock(s: Series, ep: Int): Boolean {
         if (isUnlocked(s, ep)) return true
+        if (s.vipOnly) return false
         val cost = price(s, ep)
         if (!spend(cost)) return false
         unlocked.add(key(s, ep))
@@ -182,7 +216,7 @@ class AppState(context: Context) {
     }
 
     fun unlockWithAd(s: Series, ep: Int): Boolean {
-        if (!simulate || adsUnlockToday >= config.adDailyCap) return false
+        if (!simulate || s.vipOnly || adsUnlockToday >= config.adDailyCap) return false
         adsUnlockToday += 1
         unlocked.add(key(s, ep))
         consumption.add(0, "${today()} · ${s.title} · Ép. $ep · publicité")
@@ -200,9 +234,14 @@ class AppState(context: Context) {
         return true
     }
 
+    private fun extendVip(days: Int) {
+        val start = if (vip) LocalDate.parse(vipUntil) else LocalDate.now()
+        vipUntil = start.plusDays(days.toLong()).toString()
+    }
+
     fun activateVip(plan: VipPlan): Boolean {
         if (!simulate) return false
-        vip = true
+        extendVip(plan.days)
         transactions.add(0, "${today()} · ${plan.name} · ${plan.priceText} · SIMULÉ")
         persist()
         return true
@@ -267,5 +306,76 @@ class AppState(context: Context) {
         history.add(0, id to ep)
         histDates[id] = today()
         persist()
+    }
+
+    // ---------- Récompenses configurables (site admin) ----------
+    fun taskCount(t: RewardTask): Int =
+        if (t.limit > 0) (dayCounts[t.id] ?: 0) else if (t.id in doneTasks) 1 else 0
+
+    fun taskDone(t: RewardTask): Boolean = taskCount(t) >= (if (t.limit > 0) t.limit else 1)
+
+    /** Valide une tâche. Les récompenses ne sont créditées qu'en version test tant que rien n'est vérifié côté serveur. */
+    fun runTask(t: RewardTask): Boolean {
+        if (!simulate || taskDone(t)) return false
+        if (t.limit > 0) dayCounts[t.id] = (dayCounts[t.id] ?: 0) + 1 else doneTasks.add(t.id)
+        bonusTokens += t.reward
+        persist()
+        return true
+    }
+
+    fun openChest(): Int {
+        if (!canOpenChest) return 0
+        points += config.chestPoints
+        lastChest = today()
+        persist()
+        return config.chestPoints
+    }
+
+    fun exchange(item: PointItem): Boolean {
+        if (points < item.points || item.days <= 0) return false
+        points -= item.points
+        extendVip(item.days)
+        transactions.add(0, "${today()} · ${item.title} · -${item.points} points")
+        persist()
+        return true
+    }
+
+    fun isReminded(id: Int): Boolean = id in reminders
+
+    /** Active ou retire le rappel d'une série à venir. Retourne les jetons offerts par les tâches « reserve ». */
+    fun toggleReminder(id: Int): Int {
+        if (id in reminders) {
+            reminders.remove(id)
+            persist()
+            return 0
+        }
+        reminders.add(id)
+        var gained = 0
+        config.tasks.filter { it.kind == "reserve" }.forEach { if (runTask(it)) gained += it.reward }
+        persist()
+        return gained
+    }
+
+    fun toggleStudio(name: String) {
+        if (name in followedStudios) followedStudios.remove(name) else followedStudios.add(name)
+        persist()
+    }
+
+    // ---------- Statistiques ----------
+    private val countedViews = HashSet<Int>()
+
+    /** Signale une lecture au serveur (une seule fois par série et par session ; le serveur dédoublonne aussi). */
+    suspend fun recordView(s: Series) {
+        if (countedViews.add(s.id)) Api.view(s.id, deviceId)
+    }
+
+    fun wipeLocalData() {
+        sp.edit().clear().apply()
+        unlocked.clear(); favorites.clear(); liked.clear(); doneTasks.clear(); history.clear()
+        transactions.clear(); consumption.clear(); histDates.clear(); seen.clear()
+        dayCounts.clear(); reminders.clear(); followedStudios.clear()
+        paidTokens = 0; bonusTokens = 0; points = 0; vipUntil = ""; lastChest = ""
+        checkinDay = 0; lastCheckin = ""; adsUnlockToday = 0; adsTaskToday = 0; autoUnlock = false
+        sp.edit().putString("deviceId", deviceId).putString("day", today()).apply()
     }
 }
