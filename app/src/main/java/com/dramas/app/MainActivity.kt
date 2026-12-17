@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -183,7 +183,7 @@ fun ForYouScreen(state: AppState, paused: Boolean, onSearch: () -> Unit) {
     // Séries mises en avant d'abord
     val ordered = remember(list) { list.sortedByDescending { it.featured } }
     val pager = rememberPagerState { ordered.size }
-    VerticalPager(pager, Modifier.fillMaxSize()) { page ->
+    HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
         EpisodePlayer(
             state = state,
             series = ordered[page],
