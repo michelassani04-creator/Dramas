@@ -2,6 +2,15 @@ package com.dramas.app.ui
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -92,7 +102,7 @@ import kotlinx.coroutines.delay
 
 @UnstableApi
 @Composable
-fun VideoSurface(url: String, nextUrl: String?, paused: Boolean, muted: Boolean, onEnded: () -> Unit) {
+fun VideoSurface(url: String, nextUrl: String?, paused: Boolean, muted: Boolean, speed: Float, onEnded: () -> Unit) {
     val ctx = LocalContext.current
     val onEndedNow by rememberUpdatedState(onEnded)
     val player = remember(url) {
@@ -137,6 +147,7 @@ fun VideoSurface(url: String, nextUrl: String?, paused: Boolean, muted: Boolean,
     }
     LaunchedEffect(paused, player) { player.playWhenReady = !paused }
     LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
+    LaunchedEffect(speed, player) { player.setPlaybackSpeed(speed) }
     AndroidView(
         factory = {
             PlayerView(it).apply {
@@ -168,6 +179,7 @@ fun EpisodePlayer(
     var showEpisodes by remember { mutableStateOf(false) }
     var paywallEp by remember { mutableStateOf<Int?>(null) }
     var expanded by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(1f) }
 
     fun goTo(ep: Int) {
         if (ep < 1 || ep > total) return
@@ -194,18 +206,38 @@ fun EpisodePlayer(
     val playing = ep != null && unlocked && active && ep.videoUrl.isNotBlank()
 
     Box(Modifier.fillMaxSize().background(DW.poster(series))) {
-        if (series.posterUrl.isNotBlank() && !playing) {
-            AsyncImage(series.posterUrl, series.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
-        }
-        if (playing && ep != null) {
-            VideoSurface(
-                url = ep.videoUrl,
-                nextUrl = series.episode(episode + 1)?.takeIf { state.isUnlocked(series, episode + 1) }?.videoUrl,
-                paused = paused || paywallEp != null || showEpisodes,
-                muted = muted,
-                onEnded = { goTo(episode + 1) },
-            )
+        // Changement d'épisode : la vidéo glisse comme sur TikTok (l'ancienne est mise en pause et coupée)
+        AnimatedContent(
+            targetState = episode,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it / 3 } + fadeOut())
+                } else {
+                    (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it / 3 } + fadeOut())
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "episode",
+        ) { n ->
+            val e = series.episode(n)
+            val leaving = n != episode
+            val canPlay = e != null && state.isUnlocked(series, n) && active && e.videoUrl.isNotBlank()
+            Box(Modifier.fillMaxSize().background(DW.poster(series))) {
+                if (series.posterUrl.isNotBlank() && !canPlay) {
+                    AsyncImage(series.posterUrl, series.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+                }
+                if (canPlay && e != null) {
+                    VideoSurface(
+                        url = e.videoUrl,
+                        nextUrl = series.episode(n + 1)?.takeIf { state.isUnlocked(series, n + 1) }?.videoUrl,
+                        paused = leaving || paused || paywallEp != null || showEpisodes,
+                        muted = muted || leaving,
+                        speed = speed,
+                        onEnded = { goTo(n + 1) },
+                    )
+                }
+            }
         }
 
         // Appui simple au centre : pause / lecture
@@ -297,11 +329,16 @@ fun EpisodePlayer(
                 }
             }
             val liked = series.id in state.liked
+            val likeScale by animateFloatAsState(
+                targetValue = if (liked) 1.18f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy),
+                label = "like",
+            )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "J'aime",
                     tint = if (liked) DW.Primary else Color.White,
-                    modifier = Modifier.size(32.dp).clickable {
+                    modifier = Modifier.size(32.dp).scale(likeScale).clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         state.toggleLike(series.id)
                     },
@@ -312,6 +349,13 @@ fun EpisodePlayer(
                 Icon(Icons.AutoMirrored.Filled.List, "Épisodes", tint = Color.White, modifier = Modifier.size(32.dp))
                 Text("Épisodes", color = Color.White, fontSize = 12.sp)
             }
+            Text(
+                if (speed == 1f) "1x" else "${speed}x".replace(".0x", "x"),
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> 0.75f; else -> 1f }
+                },
+            )
             Icon(
                 Icons.Filled.Share, "Partager", tint = Color.White,
                 modifier = Modifier.size(32.dp).clickable {

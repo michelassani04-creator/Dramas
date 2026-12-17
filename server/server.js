@@ -35,6 +35,9 @@ const defaults = {
     pointItems: [],
     termsUrl: '',
     privacyUrl: '',
+    supportEmail: '',
+    supportUrl: '',
+    onboarding: [],
   },
 };
 
@@ -221,6 +224,9 @@ function publicCatalog() {
       pointItems: s.pointItems,
       termsUrl: s.termsUrl,
       privacyUrl: s.privacyUrl,
+      supportEmail: s.supportEmail || '',
+      supportUrl: s.supportUrl || '',
+      onboarding: s.onboarding || [],
     },
     series: db.series
       .filter((x) => x.status === 'published')
@@ -326,6 +332,10 @@ const server = http.createServer(async (req, res) => {
           })).filter((t) => t.title).slice(0, 20),
           termsUrl: httpUrl(b.termsUrl),
           privacyUrl: httpUrl(b.privacyUrl),
+          supportEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str(b.supportEmail, 120).trim()) ? str(b.supportEmail, 120).trim() : '',
+          supportUrl: httpUrl(b.supportUrl),
+          onboarding: (Array.isArray(b.onboarding) ? b.onboarding : [])
+            .map((o) => ({ title: str(o.title, 60), text: str(o.text, 160) })).filter((o) => o.title).slice(0, 5),
         };
         save();
         return send(res, 200, db.settings);

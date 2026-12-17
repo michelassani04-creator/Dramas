@@ -97,6 +97,8 @@ data class RewardTask(val id: String, val title: String, val reward: Int, val ki
 
 data class PointItem(val id: String, val title: String, val points: Int, val days: Int)
 
+data class OnboardingSlide(val title: String, val text: String)
+
 data class AppConfig(
     val genres: List<String>,
     val adDailyCap: Int,
@@ -110,6 +112,9 @@ data class AppConfig(
     val pointItems: List<PointItem> = emptyList(),
     val termsUrl: String = "",
     val privacyUrl: String = "",
+    val supportEmail: String = "",
+    val supportUrl: String = "",
+    val onboarding: List<OnboardingSlide> = emptyList(),
 ) {
     companion object {
         val EMPTY = AppConfig(emptyList(), 0, emptyList(), emptyList(), emptyList())

@@ -177,6 +177,10 @@ fun MenuRow(icon: ImageVector, label: String, trailing: String? = null, onClick:
 @Composable
 fun EmptyCatalog(state: AppState) {
     val scope = rememberCoroutineScope()
+    if (state.loading) {
+        LoadingSkeleton()
+        return
+    }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
         verticalArrangement = Arrangement.Center,

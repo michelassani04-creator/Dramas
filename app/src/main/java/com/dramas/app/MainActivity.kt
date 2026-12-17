@@ -5,7 +5,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +85,7 @@ import com.dramas.app.ui.SettingsScreen
 import com.dramas.app.ui.ShopScreen
 import com.dramas.app.ui.VipScreen
 import com.dramas.app.ui.HomeScreen
+import com.dramas.app.ui.OnboardingScreen
 import com.dramas.app.ui.MyListScreen
 import com.dramas.app.ui.ProfileScreen
 import com.dramas.app.ui.RewardsScreen
@@ -113,6 +125,11 @@ fun DramasApp(state: AppState) {
         return
     }
 
+    if (!state.onboarded && state.config.onboarding.isNotEmpty()) {
+        OnboardingScreen(state.config.onboarding) { state.finishOnboarding() }
+        return
+    }
+
     BackHandler(enabled = overlay != null) { overlay = null }
     BackHandler(enabled = viewing != null) { viewing = null }
 
@@ -124,35 +141,67 @@ fun DramasApp(state: AppState) {
             },
         ) { inner ->
             Box(Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
-                when (tab) {
-                    0 -> HomeScreen(state, onOpen = { viewing = it }, onVip = { overlay = "vip" })
-                    1 -> ForYouScreen(state, paused = viewing != null || overlay != null, onSearch = { tab = 0 })
-                    2 -> RewardsScreen(state, onOpen = { viewing = it }, onGoHome = { tab = 0 })
-                    3 -> MyListScreen(state, onOpen = { viewing = it }, onDiscover = { tab = 0 })
-                    else -> ProfileScreen(
-                        state,
-                        onRewards = { tab = 2 },
-                        onShop = { overlay = "shop" },
-                        onVip = { overlay = "vip" },
-                        onSettings = { overlay = "settings" },
-                    )
+                Crossfade(targetState = tab, animationSpec = tween(220), label = "tabs") { t ->
+                    when (t) {
+                        0 -> HomeScreen(state, onOpen = { viewing = it }, onVip = { overlay = "vip" })
+                        1 -> ForYouScreen(state, paused = viewing != null || overlay != null, onSearch = { tab = 0 })
+                        2 -> RewardsScreen(state, onOpen = { viewing = it }, onGoHome = { tab = 0 })
+                        3 -> MyListScreen(state, onOpen = { viewing = it }, onDiscover = { tab = 0 })
+                        else -> ProfileScreen(
+                            state,
+                            onRewards = { tab = 2 },
+                            onShop = { overlay = "shop" },
+                            onVip = { overlay = "vip" },
+                            onSettings = { overlay = "settings" },
+                        )
+                    }
                 }
             }
         }
 
-        overlay?.let { o ->
-            Box(Modifier.fillMaxSize().background(DW.Bg)) {
-                when (o) {
-                    "shop" -> ShopScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
-                    "vip" -> VipScreen(state, onBack = { overlay = null })
-                    else -> SettingsScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
+        AnimatedContent(
+            targetState = overlay,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally { it } + fadeIn()) togetherWith fadeOut()
+                } else {
+                    fadeIn() togetherWith (slideOutHorizontally { it } + fadeOut())
                 }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "overlay",
+        ) { o ->
+            if (o != null) {
+                Box(Modifier.fillMaxSize().background(DW.Bg)) {
+                    when (o) {
+                        "shop" -> ShopScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
+                        "vip" -> VipScreen(state, onBack = { overlay = null })
+                        else -> SettingsScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
+                    }
+                }
+            } else {
+                Box(Modifier.size(0.dp))
             }
         }
 
-        viewing?.let { s ->
-            Box(Modifier.fillMaxSize().background(DW.Bg)) {
-                EpisodePlayer(state, s, active = true, onBack = { viewing = null })
+        AnimatedContent(
+            targetState = viewing,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInVertically { it / 2 } + fadeIn()) togetherWith fadeOut()
+                } else {
+                    fadeIn() togetherWith (slideOutVertically { it / 2 } + fadeOut())
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "viewing",
+        ) { v ->
+            if (v != null) {
+                Box(Modifier.fillMaxSize().background(DW.Bg)) {
+                    EpisodePlayer(state, v, active = true, onBack = { viewing = null })
+                }
+            } else {
+                Box(Modifier.size(0.dp))
             }
         }
     }
@@ -205,6 +254,8 @@ fun DramasBottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().background(DW.Surface).navigationBarsPadding().height(58.dp)) {
         items.forEachIndexed { i, (label, on, off) ->
             val sel = i == selected
+            val tint by animateColorAsState(if (sel) DW.Primary else DW.Text2, label = "tint")
+            val barWidth by animateDpAsState(if (sel) 20.dp else 0.dp, label = "bar")
             Column(
                 Modifier.weight(1f).fillMaxHeight().clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -212,16 +263,16 @@ fun DramasBottomBar(selected: Int, onSelect: (Int) -> Unit) {
                 ) { onSelect(i) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.width(20.dp).height(3.dp).background(if (sel) DW.Primary else Color.Transparent))
+                Box(Modifier.width(barWidth).height(3.dp).background(DW.Primary))
                 Spacer(Modifier.height(6.dp))
                 Icon(
                     if (sel) on else off, label,
-                    tint = if (sel) DW.Primary else DW.Text2,
+                    tint = tint,
                     modifier = Modifier.size(24.dp),
                 )
                 Text(
                     label, fontSize = 10.sp, maxLines = 1,
-                    color = if (sel) DW.Primary else DW.Text2,
+                    color = tint,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                 )
             }

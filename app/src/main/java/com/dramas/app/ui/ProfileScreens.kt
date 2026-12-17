@@ -1,6 +1,7 @@
 package com.dramas.app.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -86,6 +87,20 @@ fun ProfileScreen(
     val clip = LocalClipboardManager.current
     var dialog by remember { mutableStateOf<String?>(null) }
     val plan = state.config.vipPlans.firstOrNull()
+    val ctx = LocalContext.current
+
+    fun help() {
+        val c = state.config
+        if (c.supportUrl.isNotBlank()) {
+            if (!openUrl(ctx, c.supportUrl)) toast("Page non disponible")
+        } else if (c.supportEmail.isNotBlank()) {
+            val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + c.supportEmail))
+                .putExtra(Intent.EXTRA_SUBJECT, "Dramas - aide (ID ${state.userId})")
+            try { ctx.startActivity(mail) } catch (e: Exception) { toast("Aucune application e-mail") }
+        } else {
+            toast("Aide bientôt disponible")
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(DW.Bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
@@ -153,6 +168,7 @@ fun ProfileScreen(
         Spacer(Modifier.height(12.dp))
         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DW.Surface)) {
             MenuRow(Icons.Outlined.Settings, "Paramètres", onClick = onSettings)
+            MenuRow(Icons.Outlined.Info, "Aide & Feedback") { help() }
         }
     }
 

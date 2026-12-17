@@ -64,6 +64,14 @@ class AppState(context: Context) {
     val vip: Boolean get() = vipUntil.isNotEmpty() && vipUntil >= today()
     var points by mutableIntStateOf(sp.getInt("points", 0))
         private set
+    var onboarded by mutableStateOf(sp.getBoolean("onboarded", false))
+        private set
+
+    fun finishOnboarding() {
+        onboarded = true
+        sp.edit().putBoolean("onboarded", true).apply()
+    }
+
     var lastChest by mutableStateOf(sp.getString("lastChest", "") ?: "")
         private set
     val canOpenChest: Boolean get() = config.chestPoints > 0 && lastChest != today()
@@ -374,6 +382,7 @@ class AppState(context: Context) {
         unlocked.clear(); favorites.clear(); liked.clear(); doneTasks.clear(); history.clear()
         transactions.clear(); consumption.clear(); histDates.clear(); seen.clear()
         dayCounts.clear(); reminders.clear(); followedStudios.clear()
+        onboarded = false
         paidTokens = 0; bonusTokens = 0; points = 0; vipUntil = ""; lastChest = ""
         checkinDay = 0; lastCheckin = ""; adsUnlockToday = 0; adsTaskToday = 0; autoUnlock = false
         sp.edit().putString("deviceId", deviceId).putString("day", today()).apply()

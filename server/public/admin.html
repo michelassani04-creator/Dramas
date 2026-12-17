@@ -216,7 +216,7 @@ function syncSettings(){
   s.genres=$('s_gen').value.split(',').map(x=>x.trim()).filter(Boolean);
   s.categoryGroups=$('s_cat').value.split('\n').map(l=>l.split(',').map(x=>x.trim()).filter(Boolean)).filter(g=>g.length);
   s.topSections=$('s_top').value.split(',').map(x=>x.trim()).filter(Boolean);
-  s.chestPoints=Number($('s_chest').value)||0; s.termsUrl=$('s_terms').value; s.privacyUrl=$('s_priv').value;
+  s.chestPoints=Number($('s_chest').value)||0; s.termsUrl=$('s_terms').value; s.privacyUrl=$('s_priv').value; s.supportEmail=$('s_mail').value; s.supportUrl=$('s_help').value;
 }
 function viewSettings(){
   const s=DB.settings;
@@ -231,7 +231,19 @@ function viewSettings(){
    <div class="row">
     <div><label>Lien des Conditions d'utilisation (https://…)</label><input id="s_terms" value="${esc(s.termsUrl)}"></div>
     <div><label>Lien de la Politique de confidentialité (https://…)</label><input id="s_priv" value="${esc(s.privacyUrl)}"></div>
+   </div>
+   <div class="row">
+    <div><label>E-mail du support (écran « Aide &amp; Feedback »)</label><input id="s_mail" value="${esc(s.supportEmail||'')}"></div>
+    <div><label>Lien d'aide / FAQ (https://…)</label><input id="s_help" value="${esc(s.supportUrl||'')}"></div>
    </div></div>
+  <div class="card"><h3>Écrans d'accueil (premier lancement)</h3>
+   <table><tr><th>Titre</th><th>Texte</th><th></th></tr>
+   ${(s.onboarding||[]).map((o,i)=>`<tr>
+    <td><input value="${esc(o.title)}" oninput="DB.settings.onboarding[${i}].title=this.value"></td>
+    <td><input value="${esc(o.text)}" oninput="DB.settings.onboarding[${i}].text=this.value"></td>
+    <td><button class="del" onclick="syncSettings();DB.settings.onboarding.splice(${i},1);viewSettings()">×</button></td></tr>`).join('')}</table>
+   <p class="hint">5 écrans maximum. Aucun écran = pas de présentation au premier lancement.</p>
+   <p><button class="sec" onclick="syncSettings();DB.settings.onboarding=DB.settings.onboarding||[];DB.settings.onboarding.push({title:'',text:''});viewSettings()">+ Écran</button></p></div>
   <div class="card"><h3>Accueil : genres, catégories, Top 10</h3>
    <label>Genres proposés dans les filtres (virgules)</label><input id="s_gen" value="${esc(s.genres.join(', '))}">
    <label>Écran « Catégories » : une rangée de filtres par ligne, éléments séparés par des virgules (ex. Contemporain, Antique, Campus)</label>

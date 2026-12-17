@@ -65,6 +65,11 @@ object Api {
             } ?: emptyList(),
             termsUrl = cfg.optString("termsUrl"),
             privacyUrl = cfg.optString("privacyUrl"),
+            supportEmail = cfg.optString("supportEmail"),
+            supportUrl = cfg.optString("supportUrl"),
+            onboarding = cfg.optJSONArray("onboarding")?.objects()?.map {
+                OnboardingSlide(it.optString("title"), it.optString("text"))
+            } ?: emptyList(),
         )
         val series = root.optJSONArray("series")?.objects()?.map { s ->
             Series(
