@@ -77,7 +77,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -87,14 +90,35 @@ import kotlinx.coroutines.delay
 
 @UnstableApi
 @Composable
-fun VideoSurface(url: String, paused: Boolean, muted: Boolean, onEnded: () -> Unit) {
+fun VideoSurface(url: String, nextUrl: String?, paused: Boolean, muted: Boolean, onEnded: () -> Unit) {
     val ctx = LocalContext.current
     val onEndedNow by rememberUpdatedState(onEnded)
     val player = remember(url) {
-        ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            repeatMode = Player.REPEAT_MODE_OFF
-            prepare()
+        // Tampon court (peu de données gaspillées si on swipe), qualité adaptée à l'écran, cache disque.
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(5_000, 12_000, 1_000, 2_000)
+            .build()
+        val tracks = DefaultTrackSelector(ctx).apply {
+            parameters = buildUponParameters()
+                .setViewportSizeToPhysicalDisplaySize(ctx, true)
+                .setMaxVideoBitrate(1_500_000)
+                .build()
+        }
+        ExoPlayer.Builder(ctx)
+            .setLoadControl(load)
+            .setTrackSelector(tracks)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
+            .build().apply {
+                setMediaItem(MediaItem.fromUri(url))
+                repeatMode = Player.REPEAT_MODE_OFF
+                prepare()
+            }
+    }
+    // Précharge le début de l'épisode suivant une fois celui-ci bien lancé
+    LaunchedEffect(nextUrl) {
+        if (!nextUrl.isNullOrBlank()) {
+            delay(3000)
+            MediaCache.preload(ctx, nextUrl)
         }
     }
     DisposableEffect(player) {
@@ -175,6 +199,7 @@ fun EpisodePlayer(
         if (playing && ep != null) {
             VideoSurface(
                 url = ep.videoUrl,
+                nextUrl = series.episode(episode + 1)?.takeIf { state.isUnlocked(series, episode + 1) }?.videoUrl,
                 paused = paused || paywallEp != null || showEpisodes,
                 muted = muted,
                 onEnded = { goTo(episode + 1) },
