@@ -197,8 +197,8 @@ private fun RewardsPage(state: AppState, onOpen: (Series) -> Unit, onGoHome: () 
             onClick = {
                 val c = code.trim()
                 if (c.isNotEmpty()) scope.launch {
-                    Api.redeem(c, state.deviceId)
-                        .onSuccess { state.grantPromo(c, it); toast("+$it jetons"); code = "" }
+                    state.redeem(c)
+                        .onSuccess { toast("+$it jetons"); code = "" }
                         .onFailure { toast(it.message ?: "Code invalide") }
                 }
             },

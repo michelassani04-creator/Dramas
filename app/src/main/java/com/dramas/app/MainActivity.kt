@@ -1,6 +1,7 @@
 package com.dramas.app
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -71,12 +72,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dramas.app.data.AppState
 import com.dramas.app.data.Series
+import com.dramas.app.ui.AccountScreen
 import com.dramas.app.ui.DW
 import com.dramas.app.ui.DramasTheme
 import com.dramas.app.ui.EmptyCatalog
@@ -108,6 +111,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun DramasApp(state: AppState) {
+    val ctx = LocalContext.current
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show()
+            state.consumeNotice()
+        }
+    }
     var splash by remember { mutableStateOf(true) }
     var tab by remember { mutableIntStateOf(1) }
     var viewing by remember { mutableStateOf<Series?>(null) }
@@ -153,6 +163,7 @@ fun DramasApp(state: AppState) {
                             onShop = { overlay = "shop" },
                             onVip = { overlay = "vip" },
                             onSettings = { overlay = "settings" },
+                            onAccount = { overlay = "account" },
                         )
                     }
                 }
@@ -176,7 +187,8 @@ fun DramasApp(state: AppState) {
                     when (o) {
                         "shop" -> ShopScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
                         "vip" -> VipScreen(state, onBack = { overlay = null })
-                        else -> SettingsScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" })
+                        "account" -> AccountScreen(state, onBack = { overlay = null })
+                        else -> SettingsScreen(state, onBack = { overlay = null }, onVip = { overlay = "vip" }, onAccount = { overlay = "account" })
                     }
                 }
             } else {

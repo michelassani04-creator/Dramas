@@ -97,6 +97,27 @@ data class RewardTask(val id: String, val title: String, val reward: Int, val ki
 
 data class PointItem(val id: String, val title: String, val points: Int, val days: Int)
 
+/** Compte et portefeuille tels que le serveur les renvoie. */
+data class Me(
+    val uid: Int,
+    val email: String,
+    val paid: Int,
+    val bonus: Int,
+    val points: Int,
+    val vipUntil: String,
+    val unlocked: List<String>,
+    val checkinDay: Int,
+    val lastCheckin: String,
+    val lastChest: String,
+    val dayCounts: Map<String, Int>,
+    val doneTasks: List<String>,
+    val adsToday: Int,
+    val tx: List<String>,
+    val conso: List<String>,
+)
+
+class ApiException(val code: Int, message: String) : Exception(message)
+
 data class OnboardingSlide(val title: String, val text: String)
 
 data class AppConfig(
@@ -112,6 +133,7 @@ data class AppConfig(
     val pointItems: List<PointItem> = emptyList(),
     val termsUrl: String = "",
     val privacyUrl: String = "",
+    val simulatedPurchases: Boolean = false,
     val supportEmail: String = "",
     val supportUrl: String = "",
     val onboarding: List<OnboardingSlide> = emptyList(),

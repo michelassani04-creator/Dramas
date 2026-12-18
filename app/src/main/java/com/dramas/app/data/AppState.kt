@@ -9,19 +9,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dramas.app.BuildConfig
 import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.abs
 
 /**
  * État de l'application. Le catalogue, les prix, les packs, le VIP et la config viennent du site admin.
- * Le portefeuille est encore LOCAL à l'appareil (comptes + serveur de jetons = phase suivante).
- * Les achats et publicités ne sont possibles qu'en version debug (simulation) tant que
- * Google Play Billing / les régies pub ne sont pas branchés.
+ * Le portefeuille (jetons, points, VIP, épisodes débloqués) vit sur le SERVEUR : l'app affiche une copie
+ * et applique chaque action tout de suite ; la réponse du serveur fait foi et remplace la copie.
+ * Achats et publicités : simulés seulement si la version est « debug » ET que le serveur l'autorise.
  */
 class AppState(context: Context) {
     private val sp = context.getSharedPreferences("dramas", Context.MODE_PRIVATE)
 
-    val simulate: Boolean = BuildConfig.DEBUG
+    val simulate: Boolean get() = BuildConfig.DEBUG && config.simulatedPurchases
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Message du serveur à afficher (ex. « Jetons insuffisants »). */
+    var notice by mutableStateOf<String?>(null)
 
     // ---------- Données du serveur ----------
     var config by mutableStateOf(AppConfig.EMPTY)
@@ -45,12 +55,22 @@ class AppState(context: Context) {
         } finally {
             loading = false
         }
+        syncSession()
     }
 
     // ---------- Identité ----------
-    val deviceId: String = sp.getString("deviceId", null)
+    var deviceId: String = sp.getString("deviceId", null)
         ?: UUID.randomUUID().toString().also { sp.edit().putString("deviceId", it).apply() }
-    val userId: String get() = (abs(deviceId.hashCode()) % 900000 + 100000).toString()
+        private set
+    var authToken by mutableStateOf(sp.getString("token", "") ?: "")
+        private set
+    var email by mutableStateOf(sp.getString("email", "") ?: "")
+        private set
+    var uid by mutableIntStateOf(sp.getInt("uid", 0))
+        private set
+    /** Vrai quand l'appareil a une session serveur (nécessaire pour dépenser ou gagner des jetons). */
+    val ready: Boolean get() = authToken.isNotEmpty()
+    val userId: String get() = if (uid > 0) uid.toString() else (abs(deviceId.hashCode()) % 900000 + 100000).toString()
 
     // ---------- Portefeuille local ----------
     var paidTokens by mutableIntStateOf(sp.getInt("paid", 0))
@@ -61,7 +81,7 @@ class AppState(context: Context) {
 
     var vipUntil by mutableStateOf(sp.getString("vipUntil", "") ?: "")
         private set
-    val vip: Boolean get() = vipUntil.isNotEmpty() && vipUntil >= today()
+    val vip: Boolean get() = vipUntil.isNotEmpty() && vipUntil >= serverDay()
     var points by mutableIntStateOf(sp.getInt("points", 0))
         private set
     var onboarded by mutableStateOf(sp.getBoolean("onboarded", false))
@@ -74,7 +94,7 @@ class AppState(context: Context) {
 
     var lastChest by mutableStateOf(sp.getString("lastChest", "") ?: "")
         private set
-    val canOpenChest: Boolean get() = config.chestPoints > 0 && lastChest != today()
+    val canOpenChest: Boolean get() = config.chestPoints > 0 && lastChest != serverDay()
     /** Compteurs du jour des tâches à limite quotidienne (id -> nombre). */
     val dayCounts = mutableStateMapOf<String, Int>().apply {
         load("dayCounts").forEach {
@@ -155,6 +175,8 @@ class AppState(context: Context) {
     }
 
     private fun today() = LocalDate.now().toString()
+    /** Jour UTC : c'est celui du serveur pour les connexions quotidiennes, le coffre et le VIP. */
+    private fun serverDay() = LocalDate.now(ZoneOffset.UTC).toString()
     private fun load(key: String): List<String> =
         (sp.getString(key, "") ?: "").split("\n").filter { it.isNotBlank() }
 
@@ -212,86 +234,169 @@ class AppState(context: Context) {
         return true
     }
 
+    // ---------- Session et synchronisation avec le serveur ----------
+    private fun applyMe(m: Me) {
+        uid = m.uid
+        email = m.email
+        paidTokens = m.paid
+        bonusTokens = m.bonus
+        points = m.points
+        vipUntil = m.vipUntil
+        lastChest = m.lastChest
+        checkinDay = m.checkinDay
+        lastCheckin = m.lastCheckin
+        adsUnlockToday = m.adsToday
+        unlocked.clear(); unlocked.addAll(m.unlocked)
+        doneTasks.clear(); doneTasks.addAll(m.doneTasks)
+        dayCounts.clear(); dayCounts.putAll(m.dayCounts)
+        transactions.clear(); transactions.addAll(m.tx)
+        consumption.clear(); consumption.addAll(m.conso)
+        persist()
+        sp.edit().putInt("uid", m.uid).putString("email", m.email).apply()
+    }
+
+    private fun setToken(t: String) {
+        authToken = t
+        sp.edit().putString("token", t).apply()
+    }
+
+    /** Ouvre (ou reprend) la session invité de cet appareil et recharge le portefeuille. */
+    suspend fun syncSession() {
+        try {
+            if (authToken.isNotEmpty()) {
+                try {
+                    applyMe(Api.me(authToken))
+                    return
+                } catch (e: ApiException) {
+                    if (e.code != 401) return
+                }
+            }
+            val (t, m) = Api.guest(deviceId)
+            setToken(t)
+            applyMe(m)
+        } catch (e: Exception) {
+            // hors ligne : on garde la copie locale
+        }
+    }
+
+    /** Envoie une action au serveur ; sa réponse remplace l'affichage optimiste. */
+    private fun remote(block: suspend (String) -> Me) {
+        val t = authToken
+        scope.launch {
+            try {
+                applyMe(block(t))
+            } catch (e: ApiException) {
+                notice = e.message
+                syncSession()
+            } catch (e: Exception) {
+                syncSession()
+            }
+        }
+    }
+
+    fun consumeNotice() { notice = null }
+
+    suspend fun register(email: String, password: String): String? = try {
+        applyMe(Api.register(authToken, email.trim(), password)); null
+    } catch (e: ApiException) {
+        e.message ?: "Erreur"
+    } catch (e: Exception) {
+        "Serveur injoignable"
+    }
+
+    suspend fun login(email: String, password: String): String? = try {
+        val (t, m) = Api.login(email.trim(), password, deviceId)
+        setToken(t)
+        applyMe(m)
+        null
+    } catch (e: ApiException) {
+        e.message ?: "Erreur"
+    } catch (e: Exception) {
+        "Serveur injoignable"
+    }
+
+    /** Quitte le compte : nouvel identifiant d'appareil, donc nouvelle session invité vierge. */
+    suspend fun logout() {
+        val t = authToken
+        if (t.isNotEmpty()) Api.logout(t)
+        newDevice()
+        syncSession()
+    }
+
+    private fun newDevice() {
+        deviceId = UUID.randomUUID().toString()
+        authToken = ""; uid = 0; email = ""
+        paidTokens = 0; bonusTokens = 0; points = 0; vipUntil = ""; lastChest = ""
+        checkinDay = 0; lastCheckin = ""; adsUnlockToday = 0
+        unlocked.clear(); doneTasks.clear(); dayCounts.clear(); transactions.clear(); consumption.clear()
+        sp.edit().putString("deviceId", deviceId).putString("token", "").putString("email", "").putInt("uid", 0).apply()
+        persist()
+    }
+
+    // ---------- Actions du portefeuille (affichage immédiat, validation par le serveur) ----------
     fun unlock(s: Series, ep: Int): Boolean {
         if (isUnlocked(s, ep)) return true
-        if (s.vipOnly) return false
+        if (!ready || s.vipOnly) return false
         val cost = price(s, ep)
         if (!spend(cost)) return false
         unlocked.add(key(s, ep))
         consumption.add(0, "${today()} · ${s.title} · Ép. $ep · -$cost jetons")
-        persist()
+        remote { Api.unlock(it, s.id, ep, false) }
         return true
     }
 
     fun unlockWithAd(s: Series, ep: Int): Boolean {
-        if (!simulate || s.vipOnly || adsUnlockToday >= config.adDailyCap) return false
+        if (!ready || !simulate || s.vipOnly || adsUnlockToday >= config.adDailyCap) return false
         adsUnlockToday += 1
         unlocked.add(key(s, ep))
         consumption.add(0, "${today()} · ${s.title} · Ép. $ep · publicité")
-        persist()
+        remote { Api.unlock(it, s.id, ep, true) }
         return true
     }
 
-    // ---------- Achats (simulés en debug uniquement) ----------
     fun buyPack(p: TokenPack): Boolean {
-        if (!simulate) return false
+        if (!ready || !simulate) return false
         paidTokens += p.tokens
         bonusTokens += p.bonus
-        transactions.add(0, "${today()} · ${p.tokens}+${p.bonus} jetons · ${p.priceText} · SIMULÉ")
-        persist()
+        remote { Api.purchase(it, "pack", p.id) }
         return true
     }
 
     private fun extendVip(days: Int) {
-        val start = if (vip) LocalDate.parse(vipUntil) else LocalDate.now()
+        val start = if (vip) LocalDate.parse(vipUntil) else LocalDate.now(ZoneOffset.UTC)
         vipUntil = start.plusDays(days.toLong()).toString()
     }
 
     fun activateVip(plan: VipPlan): Boolean {
-        if (!simulate) return false
+        if (!ready || !simulate) return false
         extendVip(plan.days)
-        transactions.add(0, "${today()} · ${plan.name} · ${plan.priceText} · SIMULÉ")
-        persist()
+        remote { Api.purchase(it, "vip", plan.id) }
         return true
     }
 
     fun changeAutoUnlock(v: Boolean) { autoUnlock = v; persist() }
 
     // ---------- Récompenses ----------
-    val canCheckin: Boolean get() = lastCheckin != today() && config.checkinRewards.isNotEmpty()
+    val canCheckin: Boolean get() = lastCheckin != serverDay() && config.checkinRewards.isNotEmpty()
 
     fun claimCheckin(): Int {
-        if (!canCheckin) return 0
+        if (!ready || !canCheckin) return 0
         val rewards = config.checkinRewards
         val reward = rewards[checkinDay % rewards.size]
         bonusTokens += reward
         checkinDay += 1
-        lastCheckin = today()
-        persist()
+        lastCheckin = serverDay()
+        remote { Api.checkin(it) }
         return reward
     }
 
-    fun watchAdTask(): Boolean {
-        if (!simulate || adsTaskToday >= 5) return false
-        adsTaskToday += 1
-        bonusTokens += 10
-        persist()
-        return true
-    }
-
-    fun completeOnce(task: String, reward: Int): Boolean {
-        if (!simulate || task in doneTasks) return false
-        doneTasks.add(task)
-        bonusTokens += reward
-        persist()
-        return true
-    }
-
-    /** Appelé après validation du code par le serveur. */
-    fun grantPromo(code: String, reward: Int) {
-        bonusTokens += reward
-        transactions.add(0, "${today()} · Code $code · +$reward jetons")
-        persist()
+    /** Code promo : validé et crédité par le serveur. */
+    suspend fun redeem(code: String): Result<Int> {
+        val r = Api.redeem(code, deviceId, authToken)
+        r.onSuccess { (reward, m) ->
+            if (m != null) applyMe(m) else { bonusTokens += reward; persist() }
+        }
+        return r.map { it.first }
     }
 
     // ---------- Bibliothèque ----------
@@ -322,29 +427,28 @@ class AppState(context: Context) {
 
     fun taskDone(t: RewardTask): Boolean = taskCount(t) >= (if (t.limit > 0) t.limit else 1)
 
-    /** Valide une tâche. Les récompenses ne sont créditées qu'en version test tant que rien n'est vérifié côté serveur. */
+    /** Valide une tâche. Le serveur applique les limites ; les pubs ne sont simulées qu'en version test. */
     fun runTask(t: RewardTask): Boolean {
-        if (!simulate || taskDone(t)) return false
+        if (!ready || taskDone(t) || (t.kind == "ads" && !simulate)) return false
         if (t.limit > 0) dayCounts[t.id] = (dayCounts[t.id] ?: 0) + 1 else doneTasks.add(t.id)
         bonusTokens += t.reward
-        persist()
+        remote { Api.task(it, t.id) }
         return true
     }
 
     fun openChest(): Int {
-        if (!canOpenChest) return 0
+        if (!ready || !canOpenChest) return 0
         points += config.chestPoints
-        lastChest = today()
-        persist()
+        lastChest = serverDay()
+        remote { Api.chest(it) }
         return config.chestPoints
     }
 
     fun exchange(item: PointItem): Boolean {
-        if (points < item.points || item.days <= 0) return false
+        if (!ready || points < item.points || item.days <= 0) return false
         points -= item.points
         extendVip(item.days)
-        transactions.add(0, "${today()} · ${item.title} · -${item.points} points")
-        persist()
+        remote { Api.exchange(it, item.id) }
         return true
     }
 
@@ -377,14 +481,20 @@ class AppState(context: Context) {
         if (countedViews.add(s.id)) Api.view(s.id, deviceId)
     }
 
+    /** Réinitialise l'appareil : données locales effacées et nouvelle session invité (l'ancien compte reste sur le serveur). */
     fun wipeLocalData() {
-        sp.edit().clear().apply()
-        unlocked.clear(); favorites.clear(); liked.clear(); doneTasks.clear(); history.clear()
-        transactions.clear(); consumption.clear(); histDates.clear(); seen.clear()
-        dayCounts.clear(); reminders.clear(); followedStudios.clear()
+        val t = authToken
+        if (t.isNotEmpty()) scope.launch { Api.logout(t) }
+        history.clear(); favorites.clear(); liked.clear()
+        histDates.clear(); seen.clear(); reminders.clear(); followedStudios.clear()
+        autoUnlock = false
         onboarded = false
-        paidTokens = 0; bonusTokens = 0; points = 0; vipUntil = ""; lastChest = ""
-        checkinDay = 0; lastCheckin = ""; adsUnlockToday = 0; adsTaskToday = 0; autoUnlock = false
-        sp.edit().putString("deviceId", deviceId).putString("day", today()).apply()
+        newDevice()
+        sp.edit()
+            .putString("history", "").putString("fav", "").putString("liked", "")
+            .putString("hdates", "").putString("seen", "").putString("reminders", "").putString("studios", "")
+            .putBoolean("onboarded", false).putString("day", today())
+            .apply()
+        scope.launch { syncSession() }
     }
 }

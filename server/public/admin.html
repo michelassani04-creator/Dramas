@@ -52,6 +52,7 @@
     <a data-t="series" onclick="go('series')">Catalogue</a>
     <a data-t="pricing" onclick="go('pricing')">Tarifs &amp; VIP</a>
     <a data-t="promo" onclick="go('promo')">Codes promo</a>
+    <a data-t="users" onclick="go('users')">Utilisateurs</a>
     <a data-t="settings" onclick="go('settings')">Réglages de l'application</a>
     <a onclick="logout()">Déconnexion</a>
   </aside>
@@ -84,7 +85,7 @@ async function boot(){
 function go(t){
   tab=t;editing=null;
   document.querySelectorAll('aside a[data-t]').forEach(a=>a.classList.toggle('on',a.dataset.t===t));
-  ({series:viewSeries,pricing:viewPricing,promo:viewPromo,settings:viewSettings})[t]();
+  ({series:viewSeries,pricing:viewPricing,promo:viewPromo,settings:viewSettings,users:viewUsers})[t]();
 }
 const views=(id)=>((DB.views||{})[id]||{}).total||0;
 const isSoon=(s)=>s.releaseAt&&Date.parse(s.releaseAt)>Date.now();
@@ -206,6 +207,26 @@ function viewPromo(){
   <p><button class="sec" onclick="DB.promoCodes.push({code:'',reward:50,maxUses:0,expiresAt:'',usedBy:[]});viewPromo()">+ Code</button> <button onclick="savePromo()">Enregistrer</button></p></div>`;
 }
 async function savePromo(){try{DB.promoCodes=await api('PUT','/api/admin/promo',DB.promoCodes);toast('Codes enregistrés');viewPromo()}catch(e){toast(e.message)}}
+
+/* ---------- Utilisateurs ---------- */
+async function viewUsers(){
+  $('main').innerHTML='<h2>Utilisateurs</h2><div class="card">Chargement…</div>';
+  try{
+    const list=await api('GET','/api/admin/users');
+    $('main').innerHTML=`<h2>Utilisateurs <span class="hint">(${DB.userCount||list.length} comptes, 500 derniers affichés)</span></h2>
+    <div class="card"><table><tr><th>ID</th><th>E-mail</th><th>Jetons</th><th>Points</th><th>VIP jusqu'au</th><th>Créé le</th><th></th></tr>
+    ${list.map(u=>`<tr><td>${u.uid}</td><td>${esc(u.email)||'<span class="hint">invité</span>'}</td><td>${u.paid+u.bonus}</td><td>${u.points}</td>
+    <td>${u.vip?esc(u.vipUntil):'—'}</td><td>${esc((u.createdAt||'').slice(0,10))}</td>
+    <td><button class="sec" onclick="grantUser(${u.uid})">Offrir</button></td></tr>`).join('')||'<tr><td colspan="7" class="hint">Aucun utilisateur pour le moment.</td></tr>'}
+    </table></div>`;
+  }catch(e){toast(e.message)}
+}
+async function grantUser(uid){
+  const t=prompt('Jetons à offrir à l\'utilisateur '+uid+' (0 = aucun) :','0'); if(t===null) return;
+  const d=prompt('Jours de VIP à offrir (0 = aucun) :','0'); if(d===null) return;
+  try{await api('POST','/api/admin/users/'+uid+'/grant',{tokens:Number(t)||0,vipDays:Number(d)||0});toast('Cadeau envoyé');viewUsers()}
+  catch(e){toast(e.message)}
+}
 
 /* ---------- Réglages ---------- */
 const KINDS={ads:'Regarder des pubs (limite par jour)',reserve:'Réserver une série à venir (rappel)',link:'Ouvrir un lien (YouTube, Facebook…)',notif:'Activer les notifications',email:'Lier un e-mail / numéro',invite:'Inviter un ami'};

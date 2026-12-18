@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Delete
@@ -82,6 +83,7 @@ fun ProfileScreen(
     onShop: () -> Unit,
     onVip: () -> Unit,
     onSettings: () -> Unit,
+    onAccount: () -> Unit,
 ) {
     val toast = rememberToast()
     val clip = LocalClipboardManager.current
@@ -112,7 +114,10 @@ fun ProfileScreen(
             }
             Spacer(Modifier.width(14.dp))
             Column {
-                Text("Invité ${state.userId}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text(
+                    if (state.email.isNotEmpty()) state.email else "Invité ${state.userId}",
+                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1,
+                )
                 Row(
                     Modifier.clickable { clip.setText(AnnotatedString(state.userId)); toast("ID copié") },
                     verticalAlignment = Alignment.CenterVertically,
@@ -160,6 +165,7 @@ fun ProfileScreen(
         Spacer(Modifier.height(12.dp))
 
         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DW.Surface)) {
+            MenuRow(Icons.Outlined.Person, if (state.email.isNotEmpty()) "Mon compte" else "Créer un compte / Se connecter", onClick = onAccount)
             MenuRow(Icons.Outlined.Payments, "Recharger", onClick = onShop)
             MenuRow(Icons.Outlined.CardGiftcard, "Gagner des récompenses", onClick = onRewards)
             MenuRow(Icons.Outlined.Receipt, "Historique des achats") { dialog = "tx" }
@@ -355,7 +361,7 @@ private fun Benefit(text: String) {
 
 // ---------- Paramètres ----------
 @Composable
-fun SettingsScreen(state: AppState, onBack: () -> Unit, onVip: () -> Unit) {
+fun SettingsScreen(state: AppState, onBack: () -> Unit, onVip: () -> Unit, onAccount: () -> Unit) {
     val ctx = LocalContext.current
     val toast = rememberToast()
     val scope = rememberCoroutineScope()
@@ -370,6 +376,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onVip: () -> Unit) {
         ScreenBar("Paramètres", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DW.Surface)) {
+                MenuRow(Icons.Outlined.Person, "Compte", if (state.email.isNotEmpty()) state.email else "Invité", onAccount)
                 MenuRow(Icons.Outlined.WorkspacePremium, "Gérer l'abonnement", if (state.vip) fullDate(state.vipUntil) else "Aucun", onVip)
                 MenuRow(Icons.Outlined.Language, "Pays / Région", Locale.getDefault().displayCountry)
                 MenuRow(Icons.Outlined.Info, "Conditions d'utilisation") { page(state.config.termsUrl) }
@@ -396,7 +403,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onVip: () -> Unit) {
                         openUrl(ctx, "https://play.google.com/store/apps/details?id=${ctx.packageName}")
                     if (!ok) toast("Play Store indisponible")
                 }
-                MenuRow(Icons.Outlined.Delete, "Effacer mes données locales") { confirmWipe = true }
+                MenuRow(Icons.Outlined.Delete, "Réinitialiser cet appareil") { confirmWipe = true }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -406,16 +413,20 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onVip: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
             containerColor = DW.Surface,
-            title = { Text("Effacer les données ?", color = Color.White) },
+            title = { Text("Réinitialiser l'appareil ?", color = Color.White) },
             text = {
                 Text(
-                    "Jetons, points, VIP, favoris et historique de cet appareil seront supprimés. Cette action est définitive.",
+                    if (state.email.isNotEmpty()) {
+                        "Favoris et historique seront effacés et vous serez déconnecté. Vos jetons restent sur votre compte."
+                    } else {
+                        "Favoris et historique seront effacés. Vous êtes en compte invité : vos jetons, points et VIP seront perdus définitivement."
+                    },
                     color = DW.Text2,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { state.wipeLocalData(); confirmWipe = false; toast("Données effacées") }) {
-                    Text("Effacer", color = DW.Error)
+                TextButton(onClick = { state.wipeLocalData(); confirmWipe = false; toast("Appareil réinitialisé") }) {
+                    Text("Réinitialiser", color = DW.Error)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Annuler", color = Color.White) } },

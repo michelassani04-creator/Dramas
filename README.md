@@ -64,3 +64,11 @@ Sur la formule gratuite, le serveur s'endort après 15 minutes sans visite et me
 - Les vues (Classement quotidien/hebdo/mensuel/annuel) sont comptées par le serveur.
 
 Limites : portefeuille, points, rappels et suivis restent locaux à l'appareil ; achats et pubs simulés en debug uniquement.
+
+## V2 : comptes et portefeuille sur le serveur
+
+- Chaque téléphone obtient un **compte invité** au premier lancement. Jetons, points, VIP, épisodes débloqués, connexion quotidienne, coffre et tâches sont **gérés par le serveur** (l'app affiche une copie et le serveur fait foi).
+- Écran **Compte** : créer un compte (e-mail + mot de passe) pour retrouver ses jetons après réinstallation ou sur un autre téléphone. Pas encore de récupération de mot de passe.
+- Admin : onglet **Utilisateurs** (liste, cadeau de jetons ou de jours VIP).
+- Variable d'environnement **ALLOW_SIMULATED_PURCHASES=1** (Render, Environment) : autorise les achats et pubs SIMULÉS pour les tests. À laisser absente en production : les achats répondent alors « Paiement bientôt disponible ».
+- Les récompenses « lien / notifications / e-mail / invitation » ne sont pas vérifiables : elles sont limitées par compte et par jour, mais un utilisateur peut créer plusieurs comptes invités. Gardez des montants raisonnables.
